@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Ringing waves -->
+    <path
+        android:pathData="M25,42 Q19.5,51 25,60"
+        android:strokeWidth="3.6"
+        android:strokeColor="#CCFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M83,42 Q88.5,51 83,60"
+        android:strokeWidth="3.6"
+        android:strokeColor="#CCFFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Bell top knob -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,25.5m-3.4,0a3.4,3.4 0,1 1,6.8 0a3.4,3.4 0,1 1,-6.8 0" />
+    <!-- Bell body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,29 C43,29 36,37 36,48 L36,59 L31,65 L31,68 L77,68 L77,65 L72,59 L72,48 C72,37 65,29 54,29 Z" />
+    <!-- Bell clapper -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M47,71.5 A7,7 0 0 0 61,71.5 Z" />
+    <!-- Check mark -->
+    <path
+        android:pathData="M44.5,50 L51.5,57 L64,42.5"
+        android:strokeWidth="5.2"
+        android:strokeColor="#FF4A4FDD"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Notification badge -->
+    <path
+        android:fillColor="#FFFF8A3D"
+        android:pathData="M72,31m-6.4,0a6.4,6.4 0,1 1,12.8 0a6.4,6.4 0,1 1,-12.8 0" />
+</vector>
