@@ -1,1 +1,86 @@
+name: Build MyReminder APK
 
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Optional: rebuild older code. Type a tag (for example build-27) or a full commit ID. Leave empty to build the latest.'
+        required: false
+        default: ''
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up persistent debug keystore
+        shell: bash
+        run: |
+          mkdir -p ~/.android
+          echo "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" | base64 --decode > ~/.android/debug.keystore
+          cp ~/.android/debug.keystore app/debug.keystore
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+          printf "84831b9409646a918e30573bab4c9c91346d8abd\n504667f4c0de7af1a06de9f4b1727b84351f2910\n" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+          printf "33b6a2b64607f11b759f320ef9dff4ae5c47d97a\nd975f751698a77b662f1254ddbeed3901e976f5a\n" > "$ANDROID_HOME/licenses/google-gdk-license"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Name the APK with its build number
+        shell: bash
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/MyReminder-build${{ github.run_number }}.apk"
+
+      - name: Show APK signing fingerprint
+        shell: bash
+        run: |
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -n 1)
+          CERT=$($APKSIGNER verify --print-certs "out/MyReminder-build${{ github.run_number }}.apk" | grep "SHA-256")
+          echo "$CERT"
+          echo "### Signing certificate of build ${{ github.run_number }}" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "$CERT" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "In the app, open the menu, About. The Signing key line shows the first 16 characters of this value. If they match, this build installs over the installed app without uninstalling." >> $GITHUB_STEP_SUMMARY
+          echo "To rebuild this version later: Actions, Run workflow, ref = build-${{ github.run_number }}." >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyReminder-build${{ github.run_number }}
+          path: out/*.apk
+
+      - name: Tag this build so it can be rebuilt later
+        if: ${{ inputs.ref == '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          git tag "build-${{ github.run_number }}"
+          git push origin "build-${{ github.run_number }}"
