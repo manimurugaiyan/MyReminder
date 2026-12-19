@@ -546,9 +546,9 @@ fun MyReminderRoot(
     }
 
     fun saveSpokenReminder(spoken: String) {
-        val parsed = runCatching { ReminderImporter.parseVoiceInput(spoken) }.getOrNull()
+        val parsed = runCatching { SmartParser.parse(spoken) }.getOrNull()
         val finalTitle = parsed?.title?.trim()?.takeIf { it.isNotEmpty() } ?: spoken
-        val finalTrigger = parsed?.triggerTimeMillis
+        val finalTrigger = parsed?.triggerMillis
         val finalRepeat = parsed?.repeatRule ?: RepeatRule()
         val configuredStrength = AlertPreferences.getDefaultAlertStrength(context)
 
@@ -667,6 +667,9 @@ fun MyReminderRoot(
     var voiceStatus by remember { mutableStateOf("Listening…") }
     var voicePartialText by remember { mutableStateOf("") }
     var voiceFailed by remember { mutableStateOf(false) }
+    var voiceText by remember { mutableStateOf("") }
+    var voiceBaseText by remember { mutableStateOf("") }
+    var voiceListening by remember { mutableStateOf(false) }
     val recognizerHolder = remember { arrayOfNulls<android.speech.SpeechRecognizer>(1) }
 
     fun destroyRecognizer() {
@@ -682,17 +685,22 @@ fun MyReminderRoot(
         scheduleVoiceRestore(4_000L)
     }
 
-    fun beginListening() {
+    fun beginListening(append: Boolean = false) {
         destroyRecognizer()
         voiceFailed = false
         voicePartialText = ""
+        if (!append) voiceText = ""
+        voiceBaseText = voiceText.trim()
         voiceStatus = "Listening…"
+        voiceListening = true
         showVoiceSheet = true
         voiceRestoreToken[0] = voiceRestoreToken[0] + 1
         muteVoiceBeep()
 
         val rec = android.speech.SpeechRecognizer.createSpeechRecognizer(context)
         recognizerHolder[0] = rec
+        fun combined(piece: String): String =
+            if (voiceBaseText.isEmpty()) piece else (voiceBaseText + " " + piece).trim()
         rec.setRecognitionListener(object : android.speech.RecognitionListener {
             override fun onReadyForSpeech(params: android.os.Bundle?) {
                 voiceStatus = "Listening… speak now"
@@ -707,15 +715,17 @@ fun MyReminderRoot(
             }
             override fun onError(error: Int) {
                 if (recognizerHolder[0] !== rec) return
-                voiceFailed = true
+                voiceListening = false
+                voiceFailed = voiceText.isBlank()
                 voiceStatus = when (error) {
                     android.speech.SpeechRecognizer.ERROR_NO_MATCH,
-                    android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that. Try again."
+                    android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                        if (voiceText.isBlank()) "Didn't catch that. Tap the mic to try again." else "Edit if needed, then tap Save, or tap the mic to add more."
                     android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is needed."
                     android.speech.SpeechRecognizer.ERROR_NETWORK,
-                    android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network problem. Check your connection."
+                    android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network problem. You can still type, then tap Save."
                     android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech service is busy. Try again."
-                    else -> "Voice input failed. Try again."
+                    else -> "Voice input stopped. Tap the mic to try again."
                 }
             }
             override fun onResults(results: android.os.Bundle?) {
@@ -723,19 +733,19 @@ fun MyReminderRoot(
                 val spoken = results
                     ?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()?.trim()
-                closeVoiceSheet()
-                if (!spoken.isNullOrBlank()) {
-                    saveSpokenReminder(spoken)
-                } else {
-                    Toast.makeText(context, "Didn't catch that", Toast.LENGTH_SHORT).show()
-                }
+                voiceListening = false
+                if (!spoken.isNullOrBlank()) voiceText = combined(spoken)
+                voicePartialText = ""
+                voiceStatus = if (voiceText.isBlank()) "Didn't catch that. Tap the mic to try again."
+                else "Edit if needed, then tap Save, or tap the mic to add more."
+                voiceFailed = voiceText.isBlank()
             }
             override fun onPartialResults(partialResults: android.os.Bundle?) {
                 if (recognizerHolder[0] !== rec) return
                 val partial = partialResults
                     ?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()?.trim()
-                if (!partial.isNullOrBlank()) voicePartialText = partial
+                if (!partial.isNullOrBlank()) voiceText = combined(partial)
             }
             override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
         })
@@ -744,12 +754,17 @@ fun MyReminderRoot(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            // Wait longer for pauses so it does not cut you off mid-sentence.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
         }
         try {
             rec.startListening(intent)
         } catch (_: Exception) {
+            voiceListening = false
             voiceFailed = true
-            voiceStatus = "Could not start voice input."
+            voiceStatus = "Could not start voice input. You can type instead."
         }
     }
 
@@ -1041,11 +1056,13 @@ fun MyReminderRoot(
         catId: Long
     ) {
         editingReminderId = null
-        draftTitle = initialText
+        // A date, time or repeat in the text (typed or pasted) is picked up automatically.
+        val smart = if (initialText.isNotBlank()) SmartParser.parse(initialText) else null
+        draftTitle = if (smart?.triggerMillis != null) smart.title else initialText
         draftChecklist = if (openChecklist) listOf(ChecklistItem(text = "", isChecked = false)) else emptyList()
-        draftTriggerMillis = if (openTime) System.currentTimeMillis() + 3600_000L else null
+        draftTriggerMillis = smart?.triggerMillis ?: if (openTime) System.currentTimeMillis() + 3600_000L else null
         draftIsAllDay = false
-        draftRepeatRule = RepeatRule()
+        draftRepeatRule = smart?.repeatRule ?: RepeatRule()
         draftPlaceName = if (openPlace) "" else null
         draftImageUri = imageUri
         draftCategoryId = catId
@@ -1244,10 +1261,10 @@ fun MyReminderRoot(
                                 return@launch
                             }
                             val now = System.currentTimeMillis()
-                            val parsed = ReminderImporter.parseVoiceInput(cleanText)
+                            val parsed = SmartParser.parse(cleanText)
                             val entity = ReminderEntity(
                                 title = parsed.title.ifBlank { cleanText },
-                                triggerTimeMillis = parsed.triggerTimeMillis,
+                                triggerTimeMillis = parsed.triggerMillis,
                                 repeatRuleJson = converters.repeatRuleToJson(parsed.repeatRule),
                                 categoryId = catId,
                                 alertStrength = AlertPreferences.getDefaultAlertStrength(context).name,
@@ -2368,6 +2385,9 @@ fun MyReminderRoot(
     }
 
     if (showVoiceSheet) {
+        val voicePreview = remember(voiceText) {
+            if (voiceText.isBlank()) null else runCatching { SmartParser.parse(voiceText) }.getOrNull()
+        }
         ModalBottomSheet(
             onDismissRequest = { closeVoiceSheet() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -2377,32 +2397,64 @@ fun MyReminderRoot(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .imePadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = null,
-                    tint = if (voiceFailed) TextSecondary else AccentBlue,
-                    modifier = Modifier.size(44.dp)
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = voiceStatus,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 17.sp
-                )
-                if (voicePartialText.isNotBlank() && !voiceFailed) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            if (voiceListening) {
+                                try { recognizerHolder[0]?.stopListening() } catch (_: Exception) { }
+                            } else {
+                                beginListening(append = true)
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = if (voiceListening) "Stop listening" else "Speak more",
+                            tint = if (voiceListening) AccentBlue else TextSecondary,
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = voicePartialText,
-                        color = TextSecondary,
-                        fontSize = 15.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        text = voiceStatus,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
                     )
                 }
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = voiceText,
+                    onValueChange = {
+                        voiceText = it
+                        if (!voiceListening) voiceBaseText = it.trim()
+                    },
+                    placeholder = { Text("Speak, or type your reminder here") },
+                    minLines = 2,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (voicePreview != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val previewFmt = remember { SimpleDateFormat("EEE, MMM d, h:mm a", Locale.getDefault()) }
+                    Text(
+                        text = buildString {
+                            append("Reminder: ").append(voicePreview.title)
+                            voicePreview.triggerMillis?.let { append("\n").append(previewFmt.format(Date(it))) }
+                            if (voicePreview.repeatRule.enabled) {
+                                append("  •  ").append(voicePreview.repeatRule.getSummaryText(voicePreview.triggerMillis))
+                            }
+                        },
+                        color = AccentBlue,
+                        fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -2414,29 +2466,25 @@ fun MyReminderRoot(
                         Text("Cancel", color = TextSecondary)
                     }
                     Button(
+                        enabled = voiceText.isNotBlank(),
                         onClick = {
-                            if (voiceFailed) {
-                                beginListening()
-                            } else {
-                                try {
-                                    recognizerHolder[0]?.stopListening()
-                                } catch (_: Exception) {
-                                }
-                            }
+                            val finalText = voiceText.trim()
+                            closeVoiceSheet()
+                            if (finalText.isNotEmpty()) saveSpokenReminder(finalText)
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (voiceFailed) "Try again" else "Done")
+                        Text("Save")
                     }
                 }
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
 
     if (showHelpDialog) {
         val helpSections = listOf(
-            "Add reminders" to "Type in the bar at the bottom and add it. The icons next to the bar let you set a date and time, add a place, attach a photo, add a checklist, or use the microphone. For voice, say what you need and when, for example: Check jobs every 10 minutes. A panel slides up while it listens and saves the reminder when you stop talking.",
+            "Add reminders" to "Type in the bar at the bottom and add it. Dates, times and repeats written in the text are picked up automatically and removed from the title, for example: Buy milk this Saturday at 11am, Pay rent every month on the 1st, or a message you paste that contains a date and time. The icons next to the bar let you set a date and time, add a place, attach a photo, add a checklist, or use the microphone. For voice, tap the mic and speak; your words appear in a box you can edit with the keyboard, with a preview of the title, date and repeat. Tap the mic again to add more, and tap Save when it looks right. Nothing is saved until you tap Save.",
             "Your list" to "Tap a reminder to open it. Tap its circle to complete it. Swipe left to move it to Recycle, or press and hold for a delete prompt. How far you must swipe is set in Settings & sound under Swipe left to delete. Use the search icon to find reminders by title.",
             "Sort and group" to "The sort icon at the top sets the order and how the list is grouped. Group by Day, Week, Month or Year puts a heading above each period, and reminders with no date or time are collected under No date or time at the end. Choose No grouping for the plain Past and Upcoming view. Grouping applies when sorted by Next reminder time.",
             "Categories" to "Tap the list icon or title at the top left. Add a category, rename it with the pencil icon, or delete it with the bin icon. Deleting a category keeps its reminders and moves them to My reminders, which cannot be deleted. Completed and Recycle are also opened from here.",

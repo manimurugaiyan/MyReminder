@@ -1511,10 +1511,21 @@ class AlarmReceiver : BroadcastReceiver() {
                 val converters = Converters()
                 val rule = converters.jsonToRepeatRule(reminder.repeatRuleJson)
                 val baseTrigger = reminder.triggerTimeMillis ?: System.currentTimeMillis()
-                val nextTrigger = AlarmScheduler.computeNextTriggerMillis(baseTrigger, rule)
+                var nextTrigger = AlarmScheduler.computeNextTriggerMillis(baseTrigger, rule)
+                var repeatJsonToSave = reminder.repeatRuleJson
+                if (nextTrigger != null && rule.durationType == RepeatDurationType.COUNT) {
+                    // "Ends after N times": this alert was one of them.
+                    val remaining = rule.durationCount - 1
+                    if (remaining <= 0) {
+                        nextTrigger = null
+                    } else {
+                        repeatJsonToSave = converters.repeatRuleToJson(rule.copy(durationCount = remaining))
+                    }
+                }
                 if (nextTrigger != null) {
                     val updated = reminder.copy(
                         triggerTimeMillis = nextTrigger,
+                        repeatRuleJson = repeatJsonToSave,
                         lastModifiedMillis = System.currentTimeMillis()
                     )
                     dao.updateReminder(updated)

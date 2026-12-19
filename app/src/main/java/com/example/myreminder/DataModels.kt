@@ -89,7 +89,7 @@ data class RepeatRule(
 ) {
     fun toJsonString(): String {
         val obj = JSONObject()
-        obj.put("enabled", enabled && unit != RepeatUnit.NONE)
+        obj.put("enabled", unit != RepeatUnit.NONE)
         obj.put("interval", interval.coerceAtLeast(1))
         obj.put("unit", unit.name)
         obj.put("weekDays", JSONArray(weekDays))
@@ -209,7 +209,8 @@ data class RepeatRule(
                     }
                 }
                 val unit = RepeatUnit.fromName(obj.optString("unit"))
-                val enabled = obj.optBoolean("enabled", unit != RepeatUnit.NONE) && unit != RepeatUnit.NONE
+                // A repeat unit means the reminder repeats (older saves wrongly stored enabled=false for UI-made repeats).
+                val enabled = unit != RepeatUnit.NONE
                 RepeatRule(
                     enabled = enabled,
                     interval = obj.optInt("interval", 1).coerceAtLeast(1),

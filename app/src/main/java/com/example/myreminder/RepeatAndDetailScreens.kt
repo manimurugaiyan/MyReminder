@@ -100,6 +100,7 @@ fun RepeatScreen(
         val parsedInterval = (intervalText.toIntOrNull() ?: 1).coerceIn(1, 999)
         val parsedCount = (durationCountText.toIntOrNull() ?: 5).coerceIn(1, 999)
         return RepeatRule(
+            enabled = true,
             interval = parsedInterval,
             unit = unit,
             weekDays = weekDays.sorted(),
