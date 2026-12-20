@@ -2292,7 +2292,7 @@ fun MyReminderRoot(
                     }
 
                     item {
-                        SettingsCard("AI screenshot import") {
+                        SettingsCard("AI screenshot import (Google Gemini)") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -2321,14 +2321,26 @@ fun MyReminderRoot(
                                         aiApiKey = it.trim()
                                         AiImport.setApiKey(context, aiApiKey)
                                     },
-                                    label = { Text("Anthropic API key") },
+                                    label = { Text("Gemini API key") },
                                     singleLine = true,
                                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                                Spacer(modifier = Modifier.height(8.dp))
+                                TextButton(
+                                    onClick = {
+                                        try {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                ) {
+                                    Text("Get a free key at aistudio.google.com/apikey", color = AccentBlue, fontSize = 13.sp)
+                                }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf(AiImport.MODEL_SONNET to "Best", AiImport.MODEL_HAIKU to "Fast and cheaper").forEach { (id, label) ->
+                                    listOf(AiImport.MODEL_NEWEST to "Newest", AiImport.MODEL_OLDER to "2.5 Flash").forEach { (id, label) ->
                                         FilterChip(
                                             selected = aiModel == id,
                                             onClick = {
@@ -2340,8 +2352,19 @@ fun MyReminderRoot(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = aiModel,
+                                    onValueChange = {
+                                        aiModel = it.trim()
+                                        if (aiModel.isNotEmpty()) AiImport.setModel(context, aiModel)
+                                    },
+                                    label = { Text("Model name") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    "Needs your own API key from console.anthropic.com, billed to your Anthropic account separately from a Claude chat subscription. The screenshot is sent to Anthropic only when you import with this switched on. The key stays on this phone and is not included in backups.",
+                                    "Uses the free Gemini API from Google AI Studio (limits apply; a free key is enough). If you see a model or limit error, open aistudio.google.com, check which models your free key can use, and type that name above. On Google's free tier, submitted content may be used to improve Google products, so avoid private screenshots. The screenshot leaves the phone only when you import with this switched on. The key stays on this phone and is not included in backups.",
                                     fontSize = 11.sp,
                                     color = TextSecondary
                                 )
@@ -2640,7 +2663,7 @@ fun MyReminderRoot(
             "Notification rules" to "Rules turn notifications from other apps into reminders automatically. Open Notification rules from the menu, add a rule, tap From app and tick one app, several apps, or none for any app, then enter the words to match. While a rule has an open reminder, each new matching alert is added to it as a numbered note; a new reminder is created only after that one is completed or deleted. Android must allow MyReminder to read notifications: Settings, Notifications, Device and app notifications. For an app installed outside the Play Store, first open App info, then the menu, then Allow restricted settings.",
             "Rule activity" to "Open Rule activity from the menu to see what each notification rule did with each notification: created a reminder, added to an existing one, did not match, or an error. Test a rule lets you type a sample notification and see which rules would fire without creating anything.",
             "Health check" to "Open Health check from the menu to see whether notifications, exact alarms, full-screen alerts, battery, notification access and automatic backup are set up for reliable alerts. Each problem has a button that opens the right settings screen, and the list updates when you come back.",
-            "Import from screenshots" to "From the menu choose Import from screenshots and pick one or more images. An invitation or event page becomes one reminder with its date, time and place. A list of reminders becomes one reminder per row, with its repeat. You review the list before anything is saved. A reminder that already exists with the same title, time and repeat is marked Already exists and left unselected. For the best results turn on Use AI to read screenshots in Settings and enter your Anthropic API key; without it the text is read on the phone and the same rules are applied.",
+            "Import from screenshots" to "From the menu choose Import from screenshots and pick one or more images. An invitation or event page becomes one reminder with its date, time and place. A list of reminders becomes one reminder per row, with its repeat. You review the list before anything is saved. A reminder that already exists with the same title, time and repeat is marked Already exists and left unselected. For the best results turn on Use AI to read screenshots in Settings and paste a free Google Gemini API key (aistudio.google.com/apikey); without it the text is read on the phone and the same rules are applied.",
             "Reminder log" to "In Settings & sound, View reminder log shows when each reminder triggered and what happened: Completed, Dismissed manually (with how it was dismissed), Snoozed, or No action taken. The top line summarises the last 7 days. Filter by outcome, or choose Rule runs to see what each notification rule did: which app and notification triggered it, whether it created a reminder or skipped it and why. A reminder created by a rule says so in its own entry. Export CSV saves everything as a spreadsheet file. Choose 7, 14, 30 or 90 days, or Never, to have old entries deleted automatically.",
             "Backup and restore" to "Export backup saves reminders, notification rules and settings to a JSON file. Restore backup reads it back, and restoring the same file twice will not create duplicates. Automatic backup in Settings & sound saves a backup daily or weekly to a folder you choose and keeps the newest 7, so your data survives an uninstall. If earlier restores left duplicates, use Remove duplicate reminders.",
             "Completed and Recycle" to "Completed reminders stay in Completed. Deleted reminders stay in Recycle and can be restored. Recycle is emptied automatically after the number of days you choose in Settings & sound, or use Empty recycle in the menu.",

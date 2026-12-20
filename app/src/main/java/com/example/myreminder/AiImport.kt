@@ -20,25 +20,25 @@ import java.util.TimeZone
 import kotlin.math.min
 
 /**
- * Reads screenshots with Claude (vision) and returns structured reminders: title, date, time, place, notes, repeat.
- * Needs the user's own Anthropic API key, entered in Settings. The screenshot is sent to Anthropic only when
- * "Use AI to read screenshots" is switched on.
+ * Reads screenshots with Google Gemini (vision) and returns structured reminders: title, date, time, place,
+ * notes, repeat. Uses a free Google AI Studio API key (aistudio.google.com/apikey), entered in Settings.
+ * The screenshot is sent to Google only when "Use AI to read screenshots" is switched on.
  */
 object AiImport {
 
     data class AiResult(val candidates: List<ImportCandidate>, val error: String?)
 
-    const val MODEL_SONNET = "claude-sonnet-5-5"
-    const val MODEL_HAIKU = "claude-haiku-5-5"
+    const val MODEL_NEWEST = "gemini-3.8-flash"
+    const val MODEL_OLDER = "gemini-2.5-flash"
 
     private const val PREFS = "myreminder_ai_import"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun apiKey(context: Context): String = prefs(context).getString("api_key", "") ?: ""
+    fun apiKey(context: Context): String = prefs(context).getString("gemini_api_key", "") ?: ""
     fun setApiKey(context: Context, key: String) {
-        prefs(context).edit().putString("api_key", key.trim()).apply()
+        prefs(context).edit().putString("gemini_api_key", key.trim()).apply()
     }
 
     fun isSwitchedOn(context: Context): Boolean = prefs(context).getBoolean("enabled", false)
@@ -46,9 +46,10 @@ object AiImport {
         prefs(context).edit().putBoolean("enabled", on).apply()
     }
 
-    fun model(context: Context): String = prefs(context).getString("model", MODEL_SONNET) ?: MODEL_SONNET
+    fun model(context: Context): String =
+        (prefs(context).getString("gemini_model", MODEL_NEWEST) ?: MODEL_NEWEST).ifBlank { MODEL_NEWEST }
     fun setModel(context: Context, model: String) {
-        prefs(context).edit().putString("model", model).apply()
+        prefs(context).edit().putString("gemini_model", model.trim()).apply()
     }
 
     fun isEnabled(context: Context): Boolean = isSwitchedOn(context) && apiKey(context).isNotBlank()
@@ -75,20 +76,17 @@ Rules:
                 val key = apiKey(context)
                 if (key.isBlank()) return@withContext AiResult(emptyList(), "no API key is set")
 
-                val content = JSONArray()
+                val parts = JSONArray()
                 var imageCount = 0
                 for ((index, uri) in uris.withIndex()) {
-                    val parts = prepareImages(context, uri)
-                    for ((p, base64) in parts.withIndex()) {
+                    val pieces = prepareImages(context, uri)
+                    for ((p, base64) in pieces.withIndex()) {
                         if (imageCount >= 12) break
-                        content.put(
-                            JSONObject().put("type", "text")
-                                .put("text", "Screenshot ${index + 1}, part ${p + 1} of ${parts.size}:")
-                        )
-                        content.put(
-                            JSONObject().put("type", "image").put(
-                                "source",
-                                JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", base64)
+                        parts.put(JSONObject().put("text", "Screenshot ${index + 1}, part ${p + 1} of ${pieces.size}:"))
+                        parts.put(
+                            JSONObject().put(
+                                "inline_data",
+                                JSONObject().put("mime_type", "image/jpeg").put("data", base64)
                             )
                         )
                         imageCount++
@@ -97,49 +95,72 @@ Rules:
                 if (imageCount == 0) return@withContext AiResult(emptyList(), "the image could not be read")
 
                 val today = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US).format(Date(nowMillis))
-                content.put(
-                    JSONObject().put("type", "text").put(
+                parts.put(
+                    JSONObject().put(
                         "text",
                         "Today is $today. Time zone: ${TimeZone.getDefault().id}. Assume the screenshot was taken today. Return the JSON now."
                     )
                 )
                 val body = JSONObject()
-                    .put("model", model(context))
-                    .put("max_tokens", 4096)
-                    .put("system", SYSTEM_PROMPT)
-                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+                    .put(
+                        "systemInstruction",
+                        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT)))
+                    )
+                    .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                    .put(
+                        "generationConfig",
+                        JSONObject()
+                            .put("temperature", 0.1)
+                            .put("maxOutputTokens", 8192)
+                            .put("responseMimeType", "application/json")
+                    )
                     .toString()
 
-                val (code, response) = post(key, body)
+                val (code, response) = post(key, model(context), body)
                 if (code !in 200..299) {
                     val message = runCatching {
                         JSONObject(response).optJSONObject("error")?.optString("message")
                     }.getOrNull()
-                    return@withContext AiResult(emptyList(), "HTTP $code${if (message.isNullOrBlank()) "" else ": $message"}")
+                    val hint = when (code) {
+                        400 -> " (check the API key)"
+                        403 -> " (the key is not allowed to use this model)"
+                        404 -> " (this model name is not available; pick another in Settings)"
+                        429 -> " (free limit reached; wait a minute or try again tomorrow)"
+                        else -> ""
+                    }
+                    return@withContext AiResult(
+                        emptyList(),
+                        "HTTP $code$hint${if (message.isNullOrBlank()) "" else ": " + message.take(160)}"
+                    )
                 }
-                val blocks = JSONObject(response).optJSONArray("content") ?: JSONArray()
+                val root = JSONObject(response)
+                val blockReason = root.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+                if (blockReason.isNotEmpty()) return@withContext AiResult(emptyList(), "blocked by Google: $blockReason")
                 var text = ""
-                for (i in 0 until blocks.length()) {
-                    val block = blocks.optJSONObject(i) ?: continue
-                    if (block.optString("type") == "text") text += block.optString("text")
+                val candidates = root.optJSONArray("candidates") ?: JSONArray()
+                val first = candidates.optJSONObject(0)
+                val answerParts = first?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+                for (i in 0 until answerParts.length()) {
+                    val part = answerParts.optJSONObject(i) ?: continue
+                    if (!part.optBoolean("thought", false)) text += part.optString("text")
                 }
-                val candidates = parseReminders(text, nowMillis)
-                AiResult(candidates, null)
+                if (text.isBlank()) return@withContext AiResult(emptyList(), "the AI returned no answer")
+                AiResult(parseReminders(text, nowMillis), null)
             } catch (e: Exception) {
                 AiResult(emptyList(), e.localizedMessage ?: e.javaClass.simpleName)
             }
         }
 
-    private fun post(apiKey: String, body: String): Pair<Int, String> {
-        val conn = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
+    private fun post(apiKey: String, model: String, body: String): Pair<Int, String> {
+        val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+            .openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 20_000
             conn.readTimeout = 120_000
             conn.doOutput = true
-            conn.setRequestProperty("content-type", "application/json")
-            conn.setRequestProperty("x-api-key", apiKey)
-            conn.setRequestProperty("anthropic-version", "2023-06-01")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("x-goog-api-key", apiKey)
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
