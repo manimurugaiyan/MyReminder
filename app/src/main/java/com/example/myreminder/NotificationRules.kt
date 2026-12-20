@@ -41,6 +41,13 @@ data class NotificationRule(
     val triggerCount: Int = 0
 )
 
+/** The apps a rule listens to. Several apps are stored in packageName separated by commas; empty means any app. */
+val NotificationRule.packageList: List<String>
+    get() = packageName.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+fun NotificationRule.appliesTo(pkg: String): Boolean =
+    packageList.isEmpty() || packageList.any { it.equals(pkg, ignoreCase = true) }
+
 data class InstalledAppOption(
     val packageName: String,
     val label: String
@@ -236,7 +243,7 @@ object NotificationRuleEngine {
         text: String = ""
     ): Boolean {
         if (!rule.enabled) return false
-        if (rule.packageName.isNotBlank() && !rule.packageName.equals(packageName, ignoreCase = true)) {
+        if (!rule.appliesTo(packageName)) {
             return false
         }
         val combined = "$title $text".lowercase(Locale.getDefault()).trim()
@@ -453,8 +460,7 @@ object NotificationRuleEngine {
 
         var changed = false
         val updatedRules = rules.map { rule ->
-            val samePackage = rule.enabled && rule.packageName.isNotBlank() &&
-                rule.packageName.equals(pkg, ignoreCase = true)
+            val samePackage = rule.enabled && rule.packageList.isNotEmpty() && rule.appliesTo(pkg)
             if (!matches(rule, pkg, title, text)) {
                 // Only record misses for rules tied to this app, so the log shows why a rule did not fire.
                 if (samePackage) {

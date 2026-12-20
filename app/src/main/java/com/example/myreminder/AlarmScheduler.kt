@@ -91,6 +91,7 @@ object AlertPreferences {
     private const val KEY_SNOOZE_MINUTES = "snooze_minutes"
     private const val KEY_ESCALATION_MINUTES = "escalation_minutes"
     private const val KEY_DISMISS_STOPS_ALL = "dismiss_stops_all_watch"
+    private const val KEY_FOLLOW_DND = "follow_dnd"
 
     val VIBRATION_LABELS = listOf(
         "Standard Pulse",
@@ -202,6 +203,14 @@ object AlertPreferences {
         prefs(context).edit().putInt(KEY_SNOOZE_MINUTES, minutes.coerceIn(5, 240)).apply()
     }
 
+    /** When true (default) the app is silent while Do Not Disturb is on. When false it ignores Do Not Disturb. */
+    fun isFollowDnd(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FOLLOW_DND, true)
+
+    fun setFollowDnd(context: Context, follow: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FOLLOW_DND, follow).apply()
+    }
+
     /** When true, dismissing, snoozing or completing one alert stops the watch repeats of every alert. */
     fun isDismissStopsAllWatchRepeats(context: Context): Boolean =
         prefs(context).getBoolean(KEY_DISMISS_STOPS_ALL, true)
@@ -240,7 +249,7 @@ object AlertPreferences {
      */
     fun getChannelSignature(context: Context): String {
         val rawRingtone = prefs(context).getString(KEY_RINGTONE_URI, null) ?: "default"
-        return Integer.toHexString("$rawRingtone|${getVibrationIndex(context)}|${isWatchPulseEnabled(context)}".hashCode())
+        return Integer.toHexString("$rawRingtone|${getVibrationIndex(context)}|${isWatchPulseEnabled(context)}|${isFollowDnd(context)}".hashCode())
     }
 
     fun getWidgetThemeKey(context: Context): String =
@@ -346,6 +355,7 @@ object AlertPreferences {
             put(KEY_SNOOZE_MINUTES, getSnoozeMinutes(context))
             put(KEY_ESCALATION_MINUTES, getEscalationMinutes(context))
             put(KEY_DISMISS_STOPS_ALL, isDismissStopsAllWatchRepeats(context))
+            put(KEY_FOLLOW_DND, isFollowDnd(context))
         }
     }
 
@@ -409,6 +419,9 @@ object AlertPreferences {
         }
         if (obj.has(KEY_SNOOZE_MINUTES)) {
             editor.putInt(KEY_SNOOZE_MINUTES, obj.optInt(KEY_SNOOZE_MINUTES, 10).coerceIn(5, 240))
+        }
+        if (obj.has(KEY_FOLLOW_DND)) {
+            editor.putBoolean(KEY_FOLLOW_DND, obj.optBoolean(KEY_FOLLOW_DND, true))
         }
         if (obj.has(KEY_DISMISS_STOPS_ALL)) {
             editor.putBoolean(KEY_DISMISS_STOPS_ALL, obj.optBoolean(KEY_DISMISS_STOPS_ALL, true))
@@ -529,6 +542,7 @@ object AlarmScheduler {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+        val followDnd = AlertPreferences.isFollowDnd(context)
         val ringtoneUri = AlertPreferences.getRingtoneUri(context)
         val vibPattern = AlertPreferences.getVibrationPattern(context)
         val alarmAttrs = AudioAttributes.Builder()
@@ -556,7 +570,7 @@ object AlarmScheduler {
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = "Gentle reminder notifications"
-            setBypassDnd(false)
+            setBypassDnd(!followDnd)
             if (vibPattern != null) {
                 enableVibration(true)
                 this.vibrationPattern = longArrayOf(0, 200)
@@ -572,7 +586,7 @@ object AlarmScheduler {
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Standard reminder notifications"
-            setBypassDnd(false)
+            setBypassDnd(!followDnd)
             if (alertPattern != null) {
                 enableVibration(true)
                 this.vibrationPattern = alertPattern
@@ -588,7 +602,7 @@ object AlarmScheduler {
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "High-priority persistent reminder alerts"
-            setBypassDnd(false)
+            setBypassDnd(!followDnd)
             if (alertPattern != null) {
                 enableVibration(true)
                 this.vibrationPattern = alertPattern
@@ -604,7 +618,7 @@ object AlarmScheduler {
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Repeats watch alert pulse every 8 seconds while active"
-            setBypassDnd(false)
+            setBypassDnd(!followDnd)
             // "No Vibration" means the phone stays quiet; the repeated re-post is what alerts the watch.
             if (alertPattern != null) {
                 enableVibration(true)
@@ -644,7 +658,15 @@ object AlarmScheduler {
         return nm?.activeNotifications?.any { it.id == baseId || it.id == baseId + ALT_NOTIFICATION_OFFSET } == true
     }
 
+    /** True when the user has allowed MyReminder to override Do Not Disturb (needed for "ignore Do Not Disturb"). */
+    fun hasDndAccess(context: Context): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        return nm.isNotificationPolicyAccessGranted
+    }
+
+    /** Do Not Disturb as far as this app is concerned: always false when the user chose to ignore it. */
     fun isDoNotDisturbActive(context: Context): Boolean {
+        if (!AlertPreferences.isFollowDnd(context)) return false
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
         val filter = nm.currentInterruptionFilter
         return filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
@@ -912,7 +934,7 @@ object AlarmScheduler {
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(reminder.title.ifBlank { "Reminder" })
             .setContentText(subtitle)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setCategory(if (AlertPreferences.isFollowDnd(context)) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(
                 when (strength) {

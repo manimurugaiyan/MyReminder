@@ -588,6 +588,28 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 12.dp)
                     ) {
+                        // Shows the date, time and repeat found in typed or pasted text before you save.
+                        val smartHint = remember(quickText) {
+                            if (quickText.length < 4) null
+                            else runCatching { SmartParser.parse(quickText) }.getOrNull()?.takeIf { it.triggerMillis != null }
+                        }
+                        if (smartHint != null) {
+                            Text(
+                                text = buildString {
+                                    append(
+                                        java.text.SimpleDateFormat("EEE, MMM d, h:mm a", java.util.Locale.getDefault())
+                                            .format(java.util.Date(smartHint.triggerMillis!!))
+                                    )
+                                    if (smartHint.repeatRule.enabled) {
+                                        append("  •  ").append(smartHint.repeatRule.getSummaryText(smartHint.triggerMillis))
+                                    }
+                                    append("\nReminder: ").append(smartHint.title)
+                                },
+                                fontSize = 12.sp,
+                                color = AccentBlue,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically

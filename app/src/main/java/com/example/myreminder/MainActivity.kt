@@ -354,6 +354,7 @@ fun MyReminderRoot(
     var showRuleActivityDialog by remember { mutableStateOf(false) }
     var backupSettingsRefresh by remember { mutableIntStateOf(0) }
     var dismissStopsAll by remember { mutableStateOf(AlertPreferences.isDismissStopsAllWatchRepeats(context)) }
+    var followDnd by remember { mutableStateOf(AlertPreferences.isFollowDnd(context)) }
     var snoozeMinutes by remember { mutableIntStateOf(AlertPreferences.getSnoozeMinutes(context)) }
     var escalationMinutes by remember { mutableIntStateOf(AlertPreferences.getEscalationMinutes(context)) }
     var showEmptyRecycleConfirm by remember { mutableStateOf(false) }
@@ -431,6 +432,7 @@ fun MyReminderRoot(
         watchPulseDurationSec = AlertPreferences.getWatchPulseDurationSec(context)
         swipeDeletePercent = AlertPreferences.getSwipeDeletePercent(context)
         dismissStopsAll = AlertPreferences.isDismissStopsAllWatchRepeats(context)
+        followDnd = AlertPreferences.isFollowDnd(context)
         snoozeMinutes = AlertPreferences.getSnoozeMinutes(context)
         escalationMinutes = AlertPreferences.getEscalationMinutes(context)
         selectedWidgetTheme = WidgetColorTheme.fromKey(AlertPreferences.getWidgetThemeKey(context))
@@ -1913,6 +1915,55 @@ fun MyReminderRoot(
                     }
 
                     item {
+                        SettingsCard("Do Not Disturb") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Follow Do Not Disturb", color = TextPrimary, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        if (followDnd) "On: no sound, vibration or watch repeats while Do Not Disturb is on. Alerts show silently."
+                                        else "Off: alerts ring and buzz even when Do Not Disturb is on.",
+                                        fontSize = 12.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = followDnd,
+                                    onCheckedChange = {
+                                        followDnd = it
+                                        AlertPreferences.setFollowDnd(context, it)
+                                        AlarmScheduler.ensureChannels(context)
+                                    }
+                                )
+                            }
+                            if (!followDnd && !AlarmScheduler.hasDndAccess(context)) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    "For this to work reliably, allow MyReminder to override Do Not Disturb.",
+                                    fontSize = 12.sp,
+                                    color = PastTimeOrange
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        try {
+                                            context.startActivity(
+                                                Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        } catch (_: Exception) {
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Allow Do Not Disturb access", color = AccentBlue)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         SettingsCard("Galaxy Watch") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2488,9 +2539,9 @@ fun MyReminderRoot(
             "Your list" to "Tap a reminder to open it. Tap its circle to complete it. Swipe left to move it to Recycle, or press and hold for a delete prompt. How far you must swipe is set in Settings & sound under Swipe left to delete. Use the search icon to find reminders by title.",
             "Sort and group" to "The sort icon at the top sets the order and how the list is grouped. Group by Day, Week, Month or Year puts a heading above each period, and reminders with no date or time are collected under No date or time at the end. Choose No grouping for the plain Past and Upcoming view. Grouping applies when sorted by Next reminder time.",
             "Categories" to "Tap the list icon or title at the top left. Add a category, rename it with the pencil icon, or delete it with the bin icon. Deleting a category keeps its reminders and moves them to My reminders, which cannot be deleted. Completed and Recycle are also opened from here.",
-            "Alerts" to "Each reminder uses Light, Medium or Strong. Strong plays your ringtone, vibrates, and shows a full-screen alert with Complete, Snooze and Dismiss. The same Complete, Snooze and Dismiss buttons are on the notification. Choose the ringtone, vibration and snooze time (5 minutes to 1 hour) in Settings & sound. Repeat unanswered alerts brings an alert back as a Strong alert if you do not respond, after 5 to 30 minutes, up to 3 times. With Silent and No Vibration the phone stays quiet, and Do Not Disturb is respected.",
-            "Galaxy Watch" to "Turn on Remind on Watch in Settings & sound to keep re-alerting your watch every few seconds until you dismiss the alert. While it repeats, a quiet Alerting your watch notice shows on the phone; this keeps the repeats running with the screen off, and it disappears when the alert is dismissed, snoozed, completed or reaches the time limit. You choose the seconds between alerts (3 to 300) and how long it continues, from 1 minute to until dismissed. Only the newest alert repeats at a time, and with One dismissal stops all watch repeats on, dismissing, snoozing or completing any alert ends the repeats. Do Not Disturb is always respected: while it is on there is no sound, vibration or watch repeat, and the alert shows silently. The phone also stays silent when its ringtone is Silent and vibration is None. Your phone notifications must be mirrored to the watch in the Galaxy Wearable app.",
-            "Notification rules" to "Rules turn notifications from other apps into reminders automatically. Open Notification rules from the menu, add a rule, and choose the app and the words to match. Android must allow MyReminder to read notifications: Settings, Notifications, Device and app notifications. For an app installed outside the Play Store, first open App info, then the menu, then Allow restricted settings.",
+            "Alerts" to "Each reminder uses Light, Medium or Strong. Strong plays your ringtone, vibrates, and shows a full-screen alert with Complete, Snooze and Dismiss. The same Complete, Snooze and Dismiss buttons are on the notification. Choose the ringtone, vibration and snooze time (5 minutes to 1 hour) in Settings & sound. Repeat unanswered alerts brings an alert back as a Strong alert if you do not respond, after 5 to 30 minutes, up to 3 times. With Silent and No Vibration the phone stays quiet. Do Not Disturb is respected unless you turn off Follow Do Not Disturb in Settings.",
+            "Galaxy Watch" to "Turn on Remind on Watch in Settings & sound to keep re-alerting your watch every few seconds until you dismiss the alert. While it repeats, a quiet Alerting your watch notice shows on the phone; this keeps the repeats running with the screen off, and it disappears when the alert is dismissed, snoozed, completed or reaches the time limit. You choose the seconds between alerts (3 to 300) and how long it continues, from 1 minute to until dismissed. Only the newest alert repeats at a time, and with One dismissal stops all watch repeats on, dismissing, snoozing or completing any alert ends the repeats. By default Do Not Disturb is respected: while it is on there is no sound, vibration or watch repeat, and the alert shows silently. Turn off Follow Do Not Disturb in Settings to let alerts break through; allow Do Not Disturb access when asked so it works reliably. The phone also stays silent when its ringtone is Silent and vibration is None. Your phone notifications must be mirrored to the watch in the Galaxy Wearable app.",
+            "Notification rules" to "Rules turn notifications from other apps into reminders automatically. Open Notification rules from the menu, add a rule, tap From app and tick one app, several apps, or none for any app, then enter the words to match. While a rule has an open reminder, each new matching alert is added to it as a numbered note; a new reminder is created only after that one is completed or deleted. Android must allow MyReminder to read notifications: Settings, Notifications, Device and app notifications. For an app installed outside the Play Store, first open App info, then the menu, then Allow restricted settings.",
             "Rule activity" to "Open Rule activity from the menu to see what each notification rule did with each notification: created a reminder, added to an existing one, did not match, or an error. Test a rule lets you type a sample notification and see which rules would fire without creating anything.",
             "Health check" to "Open Health check from the menu to see whether notifications, exact alarms, full-screen alerts, battery, notification access and automatic backup are set up for reliable alerts. Each problem has a button that opens the right settings screen, and the list updates when you come back.",
             "Import from screenshots" to "From the menu choose Import from screenshots and pick one or more images. Detected reminders are listed for you to confirm. A reminder that already exists with the same title, time and repeat is marked Already exists and left unselected, and is never added twice.",

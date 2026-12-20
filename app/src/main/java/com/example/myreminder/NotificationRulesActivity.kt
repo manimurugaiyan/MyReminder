@@ -450,7 +450,7 @@ private fun RuleEditor(
                         if (pkg.isBlank()) "Any app" else appLabel.ifBlank { pkg },
                         modifier = Modifier.weight(1f)
                     )
-                    Text("Change", color = MaterialTheme.colorScheme.primary)
+                    Text(if (pkg.isBlank()) "Choose" else "Change", color = MaterialTheme.colorScheme.primary)
                 }
             }
 
@@ -496,15 +496,11 @@ private fun RuleEditor(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f)
                 )
-                OutlinedTextField(
-                    value = dedupeText,
-                    onValueChange = { dedupeText = it.filter { c -> c.isDigit() }.take(4) },
-                    label = { Text("Ignore repeats (min)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
             }
+            Text(
+                "While this rule has an open reminder, later alerts are added to it as numbered notes. A new reminder is created only after that one is completed or deleted.",
+                fontSize = 12.sp
+            )
 
             Text("Repeat every (0 = no repeat)", fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -542,7 +538,7 @@ private fun RuleEditor(
             if (sample.isNotBlank()) {
                 val ok = NotificationRuleEngine.matches(
                     draft(),
-                    pkg.ifBlank { "any" },
+                    pkg.split(",").map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "any",
                     sample.lowercase(Locale.getDefault())
                 )
                 Text(
@@ -560,11 +556,17 @@ private fun RuleEditor(
     }
 
     if (showPicker) {
+        val savedPackages = pkg.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val savedLabels = appLabel.split(", ").map { it.trim() }
+        val initialSelection = savedPackages.mapIndexed { i, p ->
+            p to (if (savedLabels.size == savedPackages.size) savedLabels[i] else p)
+        }
         AppPickerDialog(
+            initialSelection = initialSelection,
             onDismiss = { showPicker = false },
-            onPick = { p, l ->
-                pkg = p
-                appLabel = l
+            onConfirm = { chosen ->
+                pkg = chosen.joinToString(",") { it.first }
+                appLabel = chosen.joinToString(", ") { it.second }
                 showPicker = false
             }
         )
@@ -587,20 +589,34 @@ private fun loadLaunchableApps(context: Context): List<Pair<String, String>> {
 }
 
 @Composable
-private fun AppPickerDialog(onDismiss: () -> Unit, onPick: (String, String) -> Unit) {
+private fun AppPickerDialog(
+    initialSelection: List<Pair<String, String>>,
+    onDismiss: () -> Unit,
+    onConfirm: (List<Pair<String, String>>) -> Unit
+) {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     var query by remember { mutableStateOf("") }
+    // Selected apps, package name to label. Apps picked earlier stay selected even if they are not in the list
+    // (for example an app from a work profile).
+    var selected by remember { mutableStateOf(initialSelection.toMap()) }
 
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
     }
 
-    val filtered = apps?.filter { it.second.contains(query, ignoreCase = true) || it.first.contains(query, ignoreCase = true) }
+    val listed = apps
+    val extraSelected = if (listed == null) emptyList() else
+        selected.filterKeys { key -> listed.none { it.first == key } }.toList()
+    val filtered = listed?.filter {
+        it.second.contains(query, ignoreCase = true) || it.first.contains(query, ignoreCase = true)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Choose app") },
+        title = {
+            Text(if (selected.isEmpty()) "Choose apps (none = any app)" else "Choose apps (${selected.size} selected)")
+        },
         text = {
             Column {
                 OutlinedTextField(
@@ -617,29 +633,63 @@ private fun AppPickerDialog(onDismiss: () -> Unit, onPick: (String, String) -> U
                     LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                         item {
                             Text(
-                                "Any app",
+                                "Any app (clear selection)",
                                 fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onPick("", "") }
+                                    .clickable { selected = emptyMap() }
                                     .padding(vertical = 12.dp)
                             )
                         }
-                        items(filtered, key = { it.first }) { app ->
-                            Column(
+                        items(extraSelected, key = { "extra_" + it.first }) { app ->
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onPick(app.first, app.second) }
-                                    .padding(vertical = 8.dp)
+                                    .clickable { selected = selected - app.first }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(app.second)
-                                Text(app.first, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                androidx.compose.material3.Checkbox(
+                                    checked = true,
+                                    onCheckedChange = { selected = selected - app.first }
+                                )
+                                Column {
+                                    Text(app.second)
+                                    Text(app.first, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        items(filtered, key = { it.first }) { app ->
+                            val isChecked = selected.containsKey(app.first)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selected = if (isChecked) selected - app.first else selected + (app.first to app.second)
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                androidx.compose.material3.Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = {
+                                        selected = if (isChecked) selected - app.first else selected + (app.first to app.second)
+                                    }
+                                )
+                                Column {
+                                    Text(app.second)
+                                    Text(app.first, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selected.toList()) }) { Text("Done") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

@@ -179,8 +179,8 @@ object RuleLog {
     /** Explains in words whether [rule] would act on a notification, for the Test section. */
     fun explain(rule: NotificationRule, pkg: String, title: String, text: String): String {
         if (!rule.enabled) return "Rule is turned off."
-        if (rule.packageName.isNotBlank() && !rule.packageName.equals(pkg, ignoreCase = true)) {
-            return "Different app (this rule is for ${rule.packageName})."
+        if (!rule.appliesTo(pkg)) {
+            return "Different app (this rule is for ${rule.appLabel.ifBlank { rule.packageName }})."
         }
         val combined = "$title $text".lowercase(Locale.getDefault())
         val excluded = rule.excludeKeywords.firstOrNull { ex ->
@@ -282,7 +282,7 @@ fun RuleActivityDialog(onDismiss: () -> Unit) {
                         color = TextSecondary,
                         fontSize = 12.sp
                     )
-                    val rulePackages = rules.map { it.packageName }.filter { it.isNotBlank() }.distinct()
+                    val rulePackages = rules.flatMap { it.packageList }.distinct()
                     if (rulePackages.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             rulePackages.take(3).forEach { pkg ->

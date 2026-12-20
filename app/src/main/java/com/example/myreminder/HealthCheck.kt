@@ -187,12 +187,27 @@ private fun buildHealthItems(context: Context): List<HealthItem> {
     )
 
     // Do Not Disturb and ringer
+    val followDnd = AlertPreferences.isFollowDnd(context)
     val dnd = AlarmScheduler.isDoNotDisturbActive(context)
+    val dndAccess = AlarmScheduler.hasDndAccess(context)
     items.add(
         HealthItem(
             title = "Do Not Disturb",
-            detail = if (dnd) "On right now. Alerts show silently." else "Off.",
-            status = if (dnd) HealthStatus.INFO else HealthStatus.OK
+            detail = when {
+                !followDnd && dndAccess -> "MyReminder ignores Do Not Disturb (allowed)."
+                !followDnd -> "MyReminder is set to ignore Do Not Disturb but does not have access yet. Allow it so alerts break through."
+                dnd -> "On right now. Alerts show silently."
+                else -> "Off. MyReminder follows Do Not Disturb."
+            },
+            status = when {
+                !followDnd && !dndAccess -> HealthStatus.WARN
+                dnd && followDnd -> HealthStatus.INFO
+                else -> HealthStatus.OK
+            },
+            fixLabel = if (!followDnd && !dndAccess) "Allow access" else null,
+            fix = if (!followDnd && !dndAccess) {
+                { openSettings(context, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+            } else null
         )
     )
     val ringer = (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.ringerMode
