@@ -238,6 +238,19 @@ object ReminderImporter {
         results
     }
 
+    /** The text of one screenshot as visual lines, top to bottom, for the on-device reader. */
+    suspend fun ocrVisualLines(context: Context, uri: Uri): List<String> = withContext(Dispatchers.IO) {
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            val bitmap = decodeScaledBitmap(context, uri) ?: return@withContext emptyList<String>()
+            val rows = runTiledOcr(recognizer, bitmap)
+            if (!bitmap.isRecycled) bitmap.recycle()
+            clusterIntoVisualLines(rows).map { it.text }
+        } finally {
+            recognizer.close()
+        }
+    }
+
     private fun dedupeKey(c: ImportedReminderCandidate): String {
         val norm = c.title.lowercase(Locale.US).filter { it.isLetterOrDigit() }
         val r = c.repeatRule

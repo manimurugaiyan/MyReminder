@@ -1,0 +1,309 @@
+package com.example.myreminder
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.min
+
+/**
+ * Reads screenshots with Claude (vision) and returns structured reminders: title, date, time, place, notes, repeat.
+ * Needs the user's own Anthropic API key, entered in Settings. The screenshot is sent to Anthropic only when
+ * "Use AI to read screenshots" is switched on.
+ */
+object AiImport {
+
+    data class AiResult(val candidates: List<ImportCandidate>, val error: String?)
+
+    const val MODEL_SONNET = "claude-sonnet-5-5"
+    const val MODEL_HAIKU = "claude-haiku-5-5"
+
+    private const val PREFS = "myreminder_ai_import"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun apiKey(context: Context): String = prefs(context).getString("api_key", "") ?: ""
+    fun setApiKey(context: Context, key: String) {
+        prefs(context).edit().putString("api_key", key.trim()).apply()
+    }
+
+    fun isSwitchedOn(context: Context): Boolean = prefs(context).getBoolean("enabled", false)
+    fun setSwitchedOn(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("enabled", on).apply()
+    }
+
+    fun model(context: Context): String = prefs(context).getString("model", MODEL_SONNET) ?: MODEL_SONNET
+    fun setModel(context: Context, model: String) {
+        prefs(context).edit().putString("model", model).apply()
+    }
+
+    fun isEnabled(context: Context): Boolean = isSwitchedOn(context) && apiKey(context).isNotBlank()
+
+    private const val SYSTEM_PROMPT = """You read screenshots for a reminder app and turn them into reminders.
+Reply with ONLY one JSON object, no other text, in exactly this shape:
+{"reminders":[{"title":"string","date":"YYYY-MM-DD or null","time":"HH:mm (24 hour) or null","place":"string or null","notes":"string or null","repeat":null or {"unit":"minute|hour|day|week|month|year","interval":1,"weekdays":["MON","TUE"],"month_days":[1,15],"nth_weekday":false}}]}
+
+Rules:
+- Work out what kind of screenshot it is.
+  * An event, invitation, ticket, booking or message about ONE occasion gives exactly ONE reminder. The title is the event name plus who or what it is for, for example "Birthday party - Thiago Amezquita". The date and time are the event's. The place is the venue name and full address on one line. Put anything else useful (host, notes, dress code, RSVP status) in notes.
+  * A list of reminders or tasks (for example a reminder app's list, a to-do list or a calendar agenda) gives one reminder per list row, in order. Use the row's own title, date, time and repeat text.
+  * Any other screenshot with an obvious action, due date or appointment gives one reminder for it. If there is nothing to remind about, return {"reminders":[]}.
+- Never turn buttons, menu items, headings, section labels, status-bar text, map labels, battery, signal or app chrome into reminders (for example "Add to calendar", "Going", "Reminder", "Today", "Next 7 days", month headings).
+- Use the full date shown. If the year is missing, use the year that makes any weekday shown (for example "Thu, Dec 17") correct, otherwise the nearest upcoming date. Resolve words such as Today and Tomorrow from the "today" date given below, unless the row also shows an explicit date, which always wins.
+- If no time is shown, time is null. If no date is shown, date is null.
+- repeat: read repeat text such as "Every week on Mon, Tue", "Every 2 weeks on Sun", "Every month on the 6th", "Every month on the 1st Wed" (set nth_weekday true and weekdays ["WED"]), "Every 3 months on the 15th", "Every year on the 16th of Feb", "Every day". Use null when the item does not repeat. weekdays use MON TUE WED THU FRI SAT SUN. month_days lists day numbers for monthly repeats on fixed dates.
+- If several screenshot parts are provided they are consecutive pieces of one long screenshot with a little overlap. Do not return the same row twice.
+- Copy titles faithfully; fix obvious OCR-style typos only when certain. Do not invent details that are not visible."""
+
+    suspend fun extract(context: Context, uris: List<Uri>, nowMillis: Long): AiResult =
+        withContext(Dispatchers.IO) {
+            try {
+                val key = apiKey(context)
+                if (key.isBlank()) return@withContext AiResult(emptyList(), "no API key is set")
+
+                val content = JSONArray()
+                var imageCount = 0
+                for ((index, uri) in uris.withIndex()) {
+                    val parts = prepareImages(context, uri)
+                    for ((p, base64) in parts.withIndex()) {
+                        if (imageCount >= 12) break
+                        content.put(
+                            JSONObject().put("type", "text")
+                                .put("text", "Screenshot ${index + 1}, part ${p + 1} of ${parts.size}:")
+                        )
+                        content.put(
+                            JSONObject().put("type", "image").put(
+                                "source",
+                                JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", base64)
+                            )
+                        )
+                        imageCount++
+                    }
+                }
+                if (imageCount == 0) return@withContext AiResult(emptyList(), "the image could not be read")
+
+                val today = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US).format(Date(nowMillis))
+                content.put(
+                    JSONObject().put("type", "text").put(
+                        "text",
+                        "Today is $today. Time zone: ${TimeZone.getDefault().id}. Assume the screenshot was taken today. Return the JSON now."
+                    )
+                )
+                val body = JSONObject()
+                    .put("model", model(context))
+                    .put("max_tokens", 4096)
+                    .put("system", SYSTEM_PROMPT)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+                    .toString()
+
+                val (code, response) = post(key, body)
+                if (code !in 200..299) {
+                    val message = runCatching {
+                        JSONObject(response).optJSONObject("error")?.optString("message")
+                    }.getOrNull()
+                    return@withContext AiResult(emptyList(), "HTTP $code${if (message.isNullOrBlank()) "" else ": $message"}")
+                }
+                val blocks = JSONObject(response).optJSONArray("content") ?: JSONArray()
+                var text = ""
+                for (i in 0 until blocks.length()) {
+                    val block = blocks.optJSONObject(i) ?: continue
+                    if (block.optString("type") == "text") text += block.optString("text")
+                }
+                val candidates = parseReminders(text, nowMillis)
+                AiResult(candidates, null)
+            } catch (e: Exception) {
+                AiResult(emptyList(), e.localizedMessage ?: e.javaClass.simpleName)
+            }
+        }
+
+    private fun post(apiKey: String, body: String): Pair<Int, String> {
+        val conn = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 20_000
+            conn.readTimeout = 120_000
+            conn.doOutput = true
+            conn.setRequestProperty("content-type", "application/json")
+            conn.setRequestProperty("x-api-key", apiKey)
+            conn.setRequestProperty("anthropic-version", "2023-06-01")
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            return code to text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    // ---------- images ----------
+
+    private fun toBase64(bitmap: Bitmap): String {
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    /** One image, or overlapping pieces when the screenshot is very tall, so the text stays readable. */
+    private fun prepareImages(context: Context, uri: Uri): List<String> {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return emptyList()
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 1100) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        var bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: return emptyList()
+        if (bitmap.width > 1300) {
+            val scale = 1300f / bitmap.width
+            bitmap = Bitmap.createScaledBitmap(bitmap, 1300, (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+        }
+        val w = bitmap.width
+        val h = bitmap.height
+        val result = mutableListOf<String>()
+        if (h <= w * 1.7) {
+            result.add(toBase64(bitmap))
+        } else {
+            val tileHeight = min((w * 1.45).toInt(), 1568)
+            val overlap = (tileHeight * 0.08).toInt()
+            var y = 0
+            while (y < h) {
+                val th = min(tileHeight, h - y)
+                result.add(toBase64(Bitmap.createBitmap(bitmap, 0, y, w, th)))
+                if (y + th >= h) break
+                y += tileHeight - overlap
+            }
+        }
+        return result
+    }
+
+    // ---------- answer to reminders ----------
+
+    private fun weekdayIndex(word: String): Int = when (word.trim().uppercase(Locale.US).take(3)) {
+        "SUN" -> 1; "MON" -> 2; "TUE" -> 3; "WED" -> 4; "THU" -> 5; "FRI" -> 6; "SAT" -> 7; else -> 0
+    }
+
+    private fun nullableString(o: JSONObject, name: String): String? {
+        if (!o.has(name) || o.isNull(name)) return null
+        return o.optString(name).trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+    }
+
+    private fun toRepeat(r: JSONObject): RepeatRule? {
+        val unit = when (r.optString("unit").lowercase(Locale.US)) {
+            "minute" -> RepeatUnit.MINUTE
+            "hour" -> RepeatUnit.HOUR
+            "day" -> RepeatUnit.DAY
+            "week" -> RepeatUnit.WEEK
+            "month" -> RepeatUnit.MONTH
+            "year" -> RepeatUnit.YEAR
+            else -> return null
+        }
+        val interval = r.optInt("interval", 1).coerceAtLeast(1)
+        val days = mutableListOf<Int>()
+        r.optJSONArray("weekdays")?.let { arr ->
+            for (i in 0 until arr.length()) weekdayIndex(arr.optString(i)).takeIf { it > 0 }?.let { days.add(it) }
+        }
+        val monthDays = mutableListOf<Int>()
+        r.optJSONArray("month_days")?.let { arr ->
+            for (i in 0 until arr.length()) arr.optInt(i).takeIf { it in 1..31 }?.let { monthDays.add(it) }
+        }
+        val nth = r.optBoolean("nth_weekday", false)
+        return when (unit) {
+            RepeatUnit.WEEK -> RepeatRule(enabled = true, interval = interval, unit = unit, weekDays = days.distinct().sorted())
+            RepeatUnit.MONTH -> when {
+                nth && days.isNotEmpty() -> RepeatRule(
+                    enabled = true, interval = interval, unit = unit,
+                    weekDays = days.distinct().sorted(), monthlyMode = MonthlyMode.NTH_WEEKDAY
+                )
+                monthDays.size > 1 -> RepeatRule(
+                    enabled = true, interval = interval, unit = unit,
+                    monthlyMode = MonthlyMode.SPECIFIC_DATES, specificMonthDates = monthDays.distinct().sorted()
+                )
+                else -> RepeatRule(enabled = true, interval = interval, unit = unit, monthlyMode = MonthlyMode.DAY_OF_MONTH)
+            }
+            RepeatUnit.YEAR -> if (nth && days.isNotEmpty()) {
+                RepeatRule(
+                    enabled = true, interval = interval, unit = unit,
+                    weekDays = days.distinct().sorted(), yearlyMode = YearlyMode.NTH_WEEKDAY_OF_MONTH
+                )
+            } else {
+                RepeatRule(enabled = true, interval = interval, unit = unit)
+            }
+            else -> RepeatRule(enabled = true, interval = interval, unit = unit)
+        }
+    }
+
+    private fun triggerMillis(date: String?, time: String?, nowMillis: Long): Long? {
+        var hour = 9
+        var minute = 0
+        var timeGiven = false
+        if (time != null) {
+            val parts = time.split(":")
+            hour = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 9
+            minute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+            timeGiven = true
+        }
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        if (date != null) {
+            val p = date.split("-")
+            val y = p.getOrNull(0)?.toIntOrNull() ?: return null
+            val m = p.getOrNull(1)?.toIntOrNull() ?: return null
+            val d = p.getOrNull(2)?.toIntOrNull() ?: return null
+            cal.clear()
+            cal.set(y, (m - 1).coerceIn(0, 11), d.coerceIn(1, 31), hour, minute, 0)
+            return cal.timeInMillis
+        }
+        if (!timeGiven) return null
+        cal.set(Calendar.HOUR_OF_DAY, hour)
+        cal.set(Calendar.MINUTE, minute)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        if (cal.timeInMillis <= nowMillis) cal.add(Calendar.DAY_OF_YEAR, 1)
+        return cal.timeInMillis
+    }
+
+    private fun parseReminders(answer: String, nowMillis: Long): List<ImportCandidate> {
+        val start = answer.indexOf('{')
+        val end = answer.lastIndexOf('}')
+        if (start < 0 || end <= start) return emptyList()
+        val root = JSONObject(answer.substring(start, end + 1))
+        val arr = root.optJSONArray("reminders") ?: return emptyList()
+        val out = mutableListOf<ImportCandidate>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val title = nullableString(o, "title") ?: continue
+            val date = nullableString(o, "date")?.takeIf { Regex("""\d{4}-\d{1,2}-\d{1,2}""").matches(it) }
+            val time = nullableString(o, "time")?.takeIf { Regex("""\d{1,2}:\d{2}""").matches(it) }
+            val trigger = triggerMillis(date, time, nowMillis)
+            val repeat = o.optJSONObject("repeat")?.let { toRepeat(it) } ?: RepeatRule()
+            val key = title.lowercase(Locale.US) + "|" + (trigger ?: 0L)
+            if (!seen.add(key)) continue
+            out.add(
+                ImportCandidate(
+                    title = title,
+                    triggerTimeMillis = trigger,
+                    repeatRule = repeat,
+                    placeName = nullableString(o, "place"),
+                    notes = listOfNotNull(nullableString(o, "notes"))
+                )
+            )
+        }
+        return out
+    }
+}

@@ -84,7 +84,9 @@ fun applyPalette(isDark: Boolean) {
 data class ImportCandidate(
     val title: String,
     val triggerTimeMillis: Long?,
-    val repeatRule: RepeatRule
+    val repeatRule: RepeatRule,
+    val placeName: String? = null,
+    val notes: List<String> = emptyList()
 )
 
 /** A rounded card with a heading, used to group the settings screen. */
@@ -355,6 +357,9 @@ fun MyReminderRoot(
     var backupSettingsRefresh by remember { mutableIntStateOf(0) }
     var dismissStopsAll by remember { mutableStateOf(AlertPreferences.isDismissStopsAllWatchRepeats(context)) }
     var followDnd by remember { mutableStateOf(AlertPreferences.isFollowDnd(context)) }
+    var aiImportOn by remember { mutableStateOf(AiImport.isSwitchedOn(context)) }
+    var aiApiKey by remember { mutableStateOf(AiImport.apiKey(context)) }
+    var aiModel by remember { mutableStateOf(AiImport.model(context)) }
     var snoozeMinutes by remember { mutableIntStateOf(AlertPreferences.getSnoozeMinutes(context)) }
     var escalationMinutes by remember { mutableIntStateOf(AlertPreferences.getEscalationMinutes(context)) }
     var showEmptyRecycleConfirm by remember { mutableStateOf(false) }
@@ -830,14 +835,34 @@ fun MyReminderRoot(
         if (uris.isNotEmpty()) {
             isImporting = true
             scope.launch {
-                val found = ReminderImporter.extractRemindersFromScreenshots(context, uris)
+                var candidates: List<ImportCandidate> = emptyList()
+                var aiMessage: String? = null
+                if (AiImport.isEnabled(context)) {
+                    // AI reading first: understands invitations, lists, places and repeat wording.
+                    val ai = AiImport.extract(context, uris, System.currentTimeMillis())
+                    candidates = ai.candidates
+                    aiMessage = ai.error
+                }
+                if (candidates.isEmpty()) {
+                    // On-device reading: one reminder for an event page, one per row for a list.
+                    val local = mutableListOf<ImportCandidate>()
+                    for (u in uris) {
+                        local += LocalScreenshotReader.read(ReminderImporter.ocrVisualLines(context, u))
+                    }
+                    candidates = local
+                    if (candidates.isEmpty()) {
+                        candidates = ReminderImporter.extractRemindersFromScreenshots(context, uris)
+                            .map { ImportCandidate(it.title, it.triggerTimeMillis, it.repeatRule) }
+                    }
+                }
                 isImporting = false
-                if (found.isEmpty()) {
+                if (aiMessage != null) {
+                    Toast.makeText(context, "AI reading unavailable ($aiMessage). Used on-device reading instead.", Toast.LENGTH_LONG).show()
+                }
+                if (candidates.isEmpty()) {
                     Toast.makeText(context, "No reminders detected in selected screenshots", Toast.LENGTH_LONG).show()
                 } else {
-                    importedCandidates = found.map {
-                        ImportCandidate(it.title, it.triggerTimeMillis, it.repeatRule)
-                    }
+                    importedCandidates = candidates
                     // Flag candidates that already exist (or repeat inside this import) so they are not added twice.
                     val existingKeys = (activeReminders + completedReminders)
                         .map { r -> importKey(converters, r.title, r.triggerTimeMillis, r.repeatRuleJson) }
@@ -849,7 +874,7 @@ fun MyReminderRoot(
                         if (key in existingKeys || !seenKeys.add(key)) duplicateIdx.add(i)
                     }
                     importDuplicateIndices = duplicateIdx
-                    selectedImportIndices = found.indices.toSet() - duplicateIdx
+                    selectedImportIndices = candidates.indices.toSet() - duplicateIdx
                     showImportDialog = true
                 }
             }
@@ -1526,6 +1551,16 @@ fun MyReminderRoot(
                                 if (idx in importDuplicateIndices) {
                                     Text("Already exists - not selected", fontSize = 12.sp, color = PastTimeOrange)
                                 }
+                                item.placeName?.let { place ->
+                                    Text("At: $place", fontSize = 12.sp, color = TextSecondary)
+                                }
+                                if (item.repeatRule.enabled) {
+                                    Text(
+                                        item.repeatRule.getSummaryText(item.triggerTimeMillis),
+                                        fontSize = 12.sp,
+                                        color = TextSecondary
+                                    )
+                                }
                                 item.triggerTimeMillis?.let { millis ->
                                     val fmt = SimpleDateFormat("EEE, MMM d, yyyy, h:mm a", Locale.getDefault())
                                     Text(fmt.format(Date(millis)), fontSize = 12.sp, color = AccentBlue)
@@ -1565,6 +1600,9 @@ fun MyReminderRoot(
                                         title = item.title,
                                         triggerTimeMillis = item.triggerTimeMillis,
                                         repeatRuleJson = converters.repeatRuleToJson(item.repeatRule),
+                                        placeName = item.placeName,
+                                        checklistJson = if (item.notes.isEmpty()) "[]"
+                                        else converters.checklistToJson(item.notes.map { ChecklistItem(text = it) }),
                                         categoryId = selectedCategoryId ?: 1L,
                                         alertStrength = AlertPreferences.getDefaultAlertStrength(context).name,
                                         createdAtMillis = now,
@@ -2254,6 +2292,64 @@ fun MyReminderRoot(
                     }
 
                     item {
+                        SettingsCard("AI screenshot import") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Use AI to read screenshots", color = TextPrimary, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "Understands invitations (one reminder with date, time and place) and lists (one reminder per row, with repeats). Without it, MyReminder reads the text on the phone.",
+                                        fontSize = 12.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = aiImportOn,
+                                    onCheckedChange = {
+                                        aiImportOn = it
+                                        AiImport.setSwitchedOn(context, it)
+                                    }
+                                )
+                            }
+                            if (aiImportOn) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = aiApiKey,
+                                    onValueChange = {
+                                        aiApiKey = it.trim()
+                                        AiImport.setApiKey(context, aiApiKey)
+                                    },
+                                    label = { Text("Anthropic API key") },
+                                    singleLine = true,
+                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(AiImport.MODEL_SONNET to "Best", AiImport.MODEL_HAIKU to "Fast and cheaper").forEach { (id, label) ->
+                                        FilterChip(
+                                            selected = aiModel == id,
+                                            onClick = {
+                                                aiModel = id
+                                                AiImport.setModel(context, id)
+                                            },
+                                            label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    "Needs your own API key from console.anthropic.com, billed to your Anthropic account separately from a Claude chat subscription. The screenshot is sent to Anthropic only when you import with this switched on. The key stays on this phone and is not included in backups.",
+                                    fontSize = 11.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    item {
                         SettingsCard("Backup") {
                             AutoBackupSettings(
                                 refreshKey = backupSettingsRefresh,
@@ -2544,7 +2640,7 @@ fun MyReminderRoot(
             "Notification rules" to "Rules turn notifications from other apps into reminders automatically. Open Notification rules from the menu, add a rule, tap From app and tick one app, several apps, or none for any app, then enter the words to match. While a rule has an open reminder, each new matching alert is added to it as a numbered note; a new reminder is created only after that one is completed or deleted. Android must allow MyReminder to read notifications: Settings, Notifications, Device and app notifications. For an app installed outside the Play Store, first open App info, then the menu, then Allow restricted settings.",
             "Rule activity" to "Open Rule activity from the menu to see what each notification rule did with each notification: created a reminder, added to an existing one, did not match, or an error. Test a rule lets you type a sample notification and see which rules would fire without creating anything.",
             "Health check" to "Open Health check from the menu to see whether notifications, exact alarms, full-screen alerts, battery, notification access and automatic backup are set up for reliable alerts. Each problem has a button that opens the right settings screen, and the list updates when you come back.",
-            "Import from screenshots" to "From the menu choose Import from screenshots and pick one or more images. Detected reminders are listed for you to confirm. A reminder that already exists with the same title, time and repeat is marked Already exists and left unselected, and is never added twice.",
+            "Import from screenshots" to "From the menu choose Import from screenshots and pick one or more images. An invitation or event page becomes one reminder with its date, time and place. A list of reminders becomes one reminder per row, with its repeat. You review the list before anything is saved. A reminder that already exists with the same title, time and repeat is marked Already exists and left unselected. For the best results turn on Use AI to read screenshots in Settings and enter your Anthropic API key; without it the text is read on the phone and the same rules are applied.",
             "Reminder log" to "In Settings & sound, View reminder log shows when each reminder triggered and what happened: Completed, Dismissed manually (with how it was dismissed), Snoozed, or No action taken. The top line summarises the last 7 days. Filter by outcome, or choose Rule runs to see what each notification rule did: which app and notification triggered it, whether it created a reminder or skipped it and why. A reminder created by a rule says so in its own entry. Export CSV saves everything as a spreadsheet file. Choose 7, 14, 30 or 90 days, or Never, to have old entries deleted automatically.",
             "Backup and restore" to "Export backup saves reminders, notification rules and settings to a JSON file. Restore backup reads it back, and restoring the same file twice will not create duplicates. Automatic backup in Settings & sound saves a backup daily or weekly to a folder you choose and keeps the newest 7, so your data survives an uninstall. If earlier restores left duplicates, use Remove duplicate reminders.",
             "Completed and Recycle" to "Completed reminders stay in Completed. Deleted reminders stay in Recycle and can be restored. Recycle is emptied automatically after the number of days you choose in Settings & sound, or use Empty recycle in the menu.",
