@@ -55,6 +55,9 @@ fun CreateEditScreen(
     onCategorySelect: (Long) -> Unit,
     alertStrength: AlertStrength,
     onAlertStrengthChange: (AlertStrength) -> Unit,
+    alertLeadMinutes: Int? = null,
+    defaultLeadMinutes: Int = 0,
+    onAlertLeadChange: (Int?) -> Unit = {},
     repeatRule: RepeatRule,
     isStarred: Boolean,
     onToggleStar: () -> Unit,
@@ -64,6 +67,7 @@ fun CreateEditScreen(
 ) {
     val context = LocalContext.current
     var showAlertMenu by remember { mutableStateOf(false) }
+    var showLeadDialog by remember { mutableStateOf(false) }
     var showCategoryMenu by remember { mutableStateOf(false) }
     var isPlaceExpanded by remember { mutableStateOf(placeName.isNotEmpty()) }
     val showPresetTimes = remember { AlertPreferences.isShowPresetTimes(context) }
@@ -730,6 +734,46 @@ fun CreateEditScreen(
                     )
                 }
                 HorizontalDivider(color = DividerGray)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showLeadDialog = true }
+                        .padding(vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = "Heads-up alert",
+                        tint = TextPrimary
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column {
+                        Text(
+                            text = "Heads-up: " + LeadTime.describeChoice(alertLeadMinutes, defaultLeadMinutes),
+                            fontSize = 17.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "An extra alert before it is due",
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                HorizontalDivider(color = DividerGray)
+                if (showLeadDialog) {
+                    LeadTimeDialog(
+                        current = alertLeadMinutes,
+                        allowDefault = true,
+                        defaultMinutes = defaultLeadMinutes,
+                        onSelect = {
+                            onAlertLeadChange(it)
+                            showLeadDialog = false
+                        },
+                        onDismiss = { showLeadDialog = false }
+                    )
+                }
             }
 
             val selectedCategory = categories.firstOrNull { it.id == selectedCategoryId }
