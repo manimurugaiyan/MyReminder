@@ -55,9 +55,9 @@ fun CreateEditScreen(
     onCategorySelect: (Long) -> Unit,
     alertStrength: AlertStrength,
     onAlertStrengthChange: (AlertStrength) -> Unit,
-    alertLeadMinutes: Int? = null,
-    defaultLeadMinutes: Int = 0,
-    onAlertLeadChange: (Int?) -> Unit = {},
+    alertLeads: List<Int>? = null,
+    defaultLeads: List<Int> = emptyList(),
+    onAlertLeadsChange: (List<Int>?) -> Unit = {},
     repeatRule: RepeatRule,
     isStarred: Boolean,
     onToggleStar: () -> Unit,
@@ -750,7 +750,7 @@ fun CreateEditScreen(
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {
                         Text(
-                            text = "Heads-up: " + LeadTime.describeChoice(alertLeadMinutes, defaultLeadMinutes),
+                            text = "Heads-up: " + LeadTime.describeChoice(alertLeads, defaultLeads),
                             fontSize = 17.sp,
                             color = TextPrimary
                         )
@@ -764,11 +764,11 @@ fun CreateEditScreen(
                 HorizontalDivider(color = DividerGray)
                 if (showLeadDialog) {
                     LeadTimeDialog(
-                        current = alertLeadMinutes,
+                        current = alertLeads,
                         allowDefault = true,
-                        defaultMinutes = defaultLeadMinutes,
+                        defaultLeads = defaultLeads,
                         onSelect = {
-                            onAlertLeadChange(it)
+                            onAlertLeadsChange(it)
                             showLeadDialog = false
                         },
                         onDismiss = { showLeadDialog = false }

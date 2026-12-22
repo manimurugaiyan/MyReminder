@@ -93,6 +93,7 @@ object AlertPreferences {
     private const val KEY_DISMISS_STOPS_ALL = "dismiss_stops_all_watch"
     private const val KEY_FOLLOW_DND = "follow_dnd"
     private const val KEY_DEFAULT_LEAD_MINUTES = "default_lead_minutes"
+    private const val KEY_DEFAULT_LEADS = "default_leads"
 
     val VIBRATION_LABELS = listOf(
         "Standard Pulse",
@@ -204,12 +205,17 @@ object AlertPreferences {
         prefs(context).edit().putInt(KEY_SNOOZE_MINUTES, minutes.coerceIn(5, 240)).apply()
     }
 
-    /** Global heads-up time in minutes before a reminder is due. 0 = only alert at the due time. */
-    fun getDefaultLeadMinutes(context: Context): Int =
-        prefs(context).getInt(KEY_DEFAULT_LEAD_MINUTES, 0).coerceIn(0, 60 * 24 * 365)
+    /** Global heads-up alerts, minutes before a reminder is due (empty = only alert at the due time). */
+    fun getDefaultLeads(context: Context): List<Int> {
+        val p = prefs(context)
+        val csv = p.getString(KEY_DEFAULT_LEADS, null)
+        if (csv != null) return LeadTime.parse(csv) ?: emptyList()
+        val legacy = p.getInt(KEY_DEFAULT_LEAD_MINUTES, 0)
+        return if (legacy > 0) listOf(legacy) else emptyList()
+    }
 
-    fun setDefaultLeadMinutes(context: Context, minutes: Int) {
-        prefs(context).edit().putInt(KEY_DEFAULT_LEAD_MINUTES, minutes.coerceIn(0, 60 * 24 * 365)).apply()
+    fun setDefaultLeads(context: Context, leads: List<Int>) {
+        prefs(context).edit().putString(KEY_DEFAULT_LEADS, LeadTime.format(leads)).apply()
     }
 
     /** When true (default) the app is silent while Do Not Disturb is on. When false it ignores Do Not Disturb. */
@@ -365,7 +371,7 @@ object AlertPreferences {
             put(KEY_ESCALATION_MINUTES, getEscalationMinutes(context))
             put(KEY_DISMISS_STOPS_ALL, isDismissStopsAllWatchRepeats(context))
             put(KEY_FOLLOW_DND, isFollowDnd(context))
-            put(KEY_DEFAULT_LEAD_MINUTES, getDefaultLeadMinutes(context))
+            put(KEY_DEFAULT_LEADS, LeadTime.format(getDefaultLeads(context)))
         }
     }
 
@@ -430,8 +436,10 @@ object AlertPreferences {
         if (obj.has(KEY_SNOOZE_MINUTES)) {
             editor.putInt(KEY_SNOOZE_MINUTES, obj.optInt(KEY_SNOOZE_MINUTES, 10).coerceIn(5, 240))
         }
-        if (obj.has(KEY_DEFAULT_LEAD_MINUTES)) {
-            editor.putInt(KEY_DEFAULT_LEAD_MINUTES, obj.optInt(KEY_DEFAULT_LEAD_MINUTES, 0).coerceAtLeast(0))
+        if (obj.has(KEY_DEFAULT_LEADS)) {
+            editor.putString(KEY_DEFAULT_LEADS, obj.optString(KEY_DEFAULT_LEADS, "0"))
+        } else if (obj.has(KEY_DEFAULT_LEAD_MINUTES)) {
+            editor.putString(KEY_DEFAULT_LEADS, LeadTime.format(listOf(obj.optInt(KEY_DEFAULT_LEAD_MINUTES, 0))))
         }
         if (obj.has(KEY_FOLLOW_DND)) {
             editor.putBoolean(KEY_FOLLOW_DND, obj.optBoolean(KEY_FOLLOW_DND, true))
@@ -528,7 +536,9 @@ object AlarmScheduler {
     const val ACTION_COMPLETE = "com.example.myreminder.ACTION_COMPLETE"
     const val ACTION_ESCALATE = "com.example.myreminder.ACTION_ESCALATE"
     const val ACTION_HEADS_UP = "com.example.myreminder.ACTION_HEADS_UP"
+    const val EXTRA_HEADS_UP_SLOT = "extra_heads_up_slot"
     private const val HEADS_UP_ID_OFFSET = 0x20000000
+    private const val HEADS_UP_SLOT_STEP = 0x00100000
     const val EXTRA_ESCALATION_COUNT = "extra_escalation_count"
     const val EXTRA_DISMISS_SOURCE = "extra_dismiss_source"
 
@@ -731,28 +741,55 @@ object AlarmScheduler {
         scheduleHeadsUp(context, reminder, triggerAt, now)
     }
 
-    /** The heads-up time that applies to this reminder: its own setting, otherwise the global default. */
-    fun effectiveLeadMinutes(context: Context, reminder: ReminderEntity): Int =
-        (reminder.alertLeadMinutes ?: AlertPreferences.getDefaultLeadMinutes(context)).coerceAtLeast(0)
+    /** The heads-up alerts that apply to this reminder: its own list, otherwise the global default. */
+    fun effectiveLeads(context: Context, reminder: ReminderEntity): List<Int> =
+        (LeadTime.parse(reminder.alertLeadsCsv) ?: AlertPreferences.getDefaultLeads(context))
+            .filter { it > 0 }.distinct().sortedDescending().take(LeadTime.MAX_HEADS_UP)
 
-    private fun scheduleHeadsUp(context: Context, reminder: ReminderEntity, triggerAt: Long, now: Long) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pending = buildTriggerPendingIntent(context, reminder.id, ACTION_HEADS_UP)
-        val lead = effectiveLeadMinutes(context, reminder)
-        val headsUpAt = triggerAt - lead * 60_000L
-        if (lead <= 0 || headsUpAt <= now + 5_000L) {
-            alarmManager.cancel(pending)
-            return
+    private fun headsUpPending(context: Context, reminderId: Long, slot: Int, lead: Int): PendingIntent {
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
+            action = ACTION_HEADS_UP
+            putExtra(EXTRA_REMINDER_ID, reminderId)
+            putExtra(EXTRA_HEADS_UP_SLOT, slot)
+            putExtra(EXTRA_ESCALATION_COUNT, lead)
         }
-        try {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, headsUpAt, pending)
-        } catch (_: SecurityException) {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, headsUpAt, pending)
+        return PendingIntent.getBroadcast(
+            context,
+            ((reminderId * 8L + slot) xor 0x5A5A0000L).toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun cancelHeadsUpAlarms(context: Context, reminderId: Long) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        for (slot in 0 until LeadTime.MAX_HEADS_UP) alarmManager.cancel(headsUpPending(context, reminderId, slot, 0))
+    }
+
+    private fun cancelHeadsUpNotifications(context: Context, reminderId: Long) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        for (slot in 0 until LeadTime.MAX_HEADS_UP) {
+            nm.cancel(reminderId.toInt() + HEADS_UP_ID_OFFSET + slot * HEADS_UP_SLOT_STEP)
         }
     }
 
-    /** The early "coming up" notification. It makes a single sound; it does not repeat or escalate. */
-    fun postHeadsUp(context: Context, reminder: ReminderEntity) {
+    private fun scheduleHeadsUp(context: Context, reminder: ReminderEntity, triggerAt: Long, now: Long) {
+        cancelHeadsUpAlarms(context, reminder.id)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        effectiveLeads(context, reminder).forEachIndexed { slot, lead ->
+            val headsUpAt = triggerAt - lead * 60_000L
+            if (headsUpAt <= now + 5_000L) return@forEachIndexed
+            val pending = headsUpPending(context, reminder.id, slot, lead)
+            try {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, headsUpAt, pending)
+            } catch (_: SecurityException) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, headsUpAt, pending)
+            }
+        }
+    }
+
+    /** One early "coming up" notification (one per heads-up). It sounds once; it does not repeat or escalate. */
+    fun postHeadsUp(context: Context, reminder: ReminderEntity, slot: Int) {
         val rawTrigger = reminder.triggerTimeMillis ?: return
         val dueAt = if (reminder.isAllDay) AlertPreferences.applyAllDayTime(context, rawTrigger) else rawTrigger
         val minutesLeft = ((dueAt - System.currentTimeMillis()) / 60_000L).toInt().coerceAtLeast(1)
@@ -780,7 +817,7 @@ object AlarmScheduler {
             .setAutoCancel(true)
             .setContentIntent(openIntent)
         if (isDoNotDisturbActive(context)) builder.setSilent(true)
-        nm.notify(reminder.id.toInt() + HEADS_UP_ID_OFFSET, builder.build())
+        nm.notify(reminder.id.toInt() + HEADS_UP_ID_OFFSET + slot * HEADS_UP_SLOT_STEP, builder.build())
     }
 
     /** Snoozes for [minutes], or for the user's configured snooze time when [minutes] is 0 or less. */
@@ -803,9 +840,8 @@ object AlarmScheduler {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         alarmManager.cancel(buildTriggerPendingIntent(context, reminderId, ACTION_FIRE_REMINDER))
         alarmManager.cancel(buildTriggerPendingIntent(context, reminderId, ACTION_WATCH_PULSE))
-        alarmManager.cancel(buildTriggerPendingIntent(context, reminderId, ACTION_HEADS_UP))
-        (context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
-            ?.cancel(reminderId.toInt() + HEADS_UP_ID_OFFSET)
+        cancelHeadsUpAlarms(context, reminderId)
+        cancelHeadsUpNotifications(context, reminderId)
         cancelEscalation(context, reminderId)
     }
 
@@ -1064,7 +1100,7 @@ object AlarmScheduler {
         } else {
             notifId = baseId
             previousId = altId
-            nm.cancel(baseId + HEADS_UP_ID_OFFSET)
+            cancelHeadsUpNotifications(context, reminder.id)
         }
         repostInProgress = true
         try {
@@ -1547,7 +1583,11 @@ class AlarmReceiver : BroadcastReceiver() {
                         val dao = ReminderDatabase.getInstance(context).reminderDao()
                         val reminder = dao.getReminderById(reminderId)
                         if (reminder != null && !reminder.isCompleted && !reminder.isDeleted) {
-                            AlarmScheduler.postHeadsUp(context, reminder)
+                            AlarmScheduler.postHeadsUp(
+                                context,
+                                reminder,
+                                intent.getIntExtra(AlarmScheduler.EXTRA_HEADS_UP_SLOT, 0)
+                            )
                         }
                     } finally {
                         pendingResult.finish()

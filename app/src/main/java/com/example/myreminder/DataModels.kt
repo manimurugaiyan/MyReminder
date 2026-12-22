@@ -268,7 +268,9 @@ data class ReminderEntity(
     val createdAtMillis: Long = System.currentTimeMillis(),
     val lastModifiedMillis: Long = System.currentTimeMillis(),
     /** Minutes before the due time for an extra early heads-up alert. null = use the global default, 0 = none. */
-    val alertLeadMinutes: Int? = null
+    val alertLeadMinutes: Int? = null,
+    /** Heads-up alerts, minutes before due, saved as "1440,30". null = use the default, "0" = at due time only. */
+    val alertLeadsCsv: String? = null
 ) {
     fun getRepeatRule(): RepeatRule = RepeatRule.fromJsonString(repeatRuleJson)
 

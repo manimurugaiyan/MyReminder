@@ -343,7 +343,7 @@ fun MyReminderRoot(
     var draftImageUri by remember { mutableStateOf<String?>(null) }
     var draftCategoryId by remember { mutableStateOf(1L) }
     var draftAlertStrength by remember { mutableStateOf(AlertPreferences.getDefaultAlertStrength(context)) }
-    var draftLeadMinutes by remember { mutableStateOf<Int?>(null) }
+    var draftLeads by remember { mutableStateOf<List<Int>?>(null) }
     var draftIsStarred by remember { mutableStateOf(false) }
 
     var viewingReminderId by remember { mutableStateOf<Long?>(null) }
@@ -357,7 +357,7 @@ fun MyReminderRoot(
     var backupSettingsRefresh by remember { mutableIntStateOf(0) }
     var dismissStopsAll by remember { mutableStateOf(AlertPreferences.isDismissStopsAllWatchRepeats(context)) }
     var followDnd by remember { mutableStateOf(AlertPreferences.isFollowDnd(context)) }
-    var defaultLeadMinutes by remember { mutableIntStateOf(AlertPreferences.getDefaultLeadMinutes(context)) }
+    var defaultLeads by remember { mutableStateOf(AlertPreferences.getDefaultLeads(context)) }
     var showDefaultLeadDialog by remember { mutableStateOf(false) }
     var aiImportOn by remember { mutableStateOf(AiImport.isSwitchedOn(context)) }
     var aiApiKey by remember { mutableStateOf(AiImport.apiKey(context)) }
@@ -440,7 +440,7 @@ fun MyReminderRoot(
         swipeDeletePercent = AlertPreferences.getSwipeDeletePercent(context)
         dismissStopsAll = AlertPreferences.isDismissStopsAllWatchRepeats(context)
         followDnd = AlertPreferences.isFollowDnd(context)
-        defaultLeadMinutes = AlertPreferences.getDefaultLeadMinutes(context)
+        defaultLeads = AlertPreferences.getDefaultLeads(context)
         snoozeMinutes = AlertPreferences.getSnoozeMinutes(context)
         escalationMinutes = AlertPreferences.getEscalationMinutes(context)
         selectedWidgetTheme = WidgetColorTheme.fromKey(AlertPreferences.getWidgetThemeKey(context))
@@ -928,7 +928,7 @@ fun MyReminderRoot(
                             put("placeName", item.placeName ?: JSONObject.NULL)
                             put("categoryId", item.categoryId)
                             put("alertStrength", item.alertStrength)
-                            put("alertLeadMinutes", item.alertLeadMinutes ?: JSONObject.NULL)
+                            put("alertLeadsCsv", item.alertLeadsCsv ?: JSONObject.NULL)
                             put("isStarred", item.isStarred)
                             put("isCompleted", item.isCompleted)
                             put("completedAtMillis", item.completedAtMillis ?: JSONObject.NULL)
@@ -1010,7 +1010,12 @@ fun MyReminderRoot(
                                 placeName = if (obj.isNull("placeName")) null else obj.optString("placeName"),
                                 categoryId = obj.optLong("categoryId", 1L),
                                 alertStrength = obj.optString("alertStrength", AlertPreferences.getDefaultAlertStrength(context).name),
-                                alertLeadMinutes = if (obj.has("alertLeadMinutes") && !obj.isNull("alertLeadMinutes")) obj.optInt("alertLeadMinutes") else null,
+                                alertLeadsCsv = when {
+                                    obj.has("alertLeadsCsv") && !obj.isNull("alertLeadsCsv") -> obj.optString("alertLeadsCsv")
+                                    obj.has("alertLeadMinutes") && !obj.isNull("alertLeadMinutes") ->
+                                        LeadTime.format(listOf(obj.optInt("alertLeadMinutes")))
+                                    else -> null
+                                },
                                 isStarred = obj.optBoolean("isStarred", false),
                                 isCompleted = obj.optBoolean("isCompleted", false),
                                 completedAtMillis = completedAt,
@@ -1117,7 +1122,7 @@ fun MyReminderRoot(
         draftImageUri = imageUri
         draftCategoryId = catId
         draftAlertStrength = AlertPreferences.getDefaultAlertStrength(context)
-        draftLeadMinutes = null
+        draftLeads = null
         draftIsStarred = false
         currentScreen = AppScreen.EDIT
     }
@@ -1133,7 +1138,7 @@ fun MyReminderRoot(
         draftImageUri = reminder.imageUri
         draftCategoryId = reminder.categoryId
         draftAlertStrength = alertStrengthFromString(reminder.alertStrength)
-        draftLeadMinutes = reminder.alertLeadMinutes
+        draftLeads = LeadTime.parse(reminder.alertLeadsCsv)
         draftIsStarred = reminder.isStarred
         currentScreen = AppScreen.EDIT
     }
@@ -1388,9 +1393,9 @@ fun MyReminderRoot(
                 onCategorySelect = { draftCategoryId = it },
                 alertStrength = draftAlertStrength,
                 onAlertStrengthChange = { draftAlertStrength = it },
-                alertLeadMinutes = draftLeadMinutes,
-                defaultLeadMinutes = AlertPreferences.getDefaultLeadMinutes(context),
-                onAlertLeadChange = { draftLeadMinutes = it },
+                alertLeads = draftLeads,
+                defaultLeads = AlertPreferences.getDefaultLeads(context),
+                onAlertLeadsChange = { draftLeads = it },
                 isStarred = draftIsStarred,
                 onToggleStar = { draftIsStarred = !draftIsStarred },
                 onCancel = {
@@ -1429,7 +1434,7 @@ fun MyReminderRoot(
                             deletedAtMillis = null,
                             createdAtMillis = existing?.createdAtMillis ?: now,
                             lastModifiedMillis = now,
-                            alertLeadMinutes = draftLeadMinutes
+                            alertLeadsCsv = draftLeads?.let { LeadTime.format(it) }
                         )
                         val savedId = withContext(Dispatchers.IO) {
                             if (entity.id == 0L) dao.insertReminder(entity)
@@ -2134,7 +2139,7 @@ fun MyReminderRoot(
                     item {
                         SettingsCard("Heads-up alert") {
                             Text(
-                                "An extra early alert before a reminder is due, so you are not alerted only at the due time. This is the default for every reminder; you can change it for a single reminder in its own screen. The normal alert still comes at the due time.",
+                                "Extra early alerts before a reminder is due, so you are not alerted only at the due time. You can have several (for example 1 day before and 30 minutes before). This is the default for every reminder; change it for a single reminder in its own screen. The normal alert still comes at the due time.",
                                 fontSize = 12.sp,
                                 color = TextSecondary
                             )
@@ -2143,16 +2148,16 @@ fun MyReminderRoot(
                                 onClick = { showDefaultLeadDialog = true },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(LeadTime.describe(defaultLeadMinutes), color = AccentBlue)
+                                Text(LeadTime.describe(defaultLeads), color = AccentBlue)
                             }
                             if (showDefaultLeadDialog) {
                                 LeadTimeDialog(
-                                    current = defaultLeadMinutes,
+                                    current = defaultLeads,
                                     allowDefault = false,
-                                    defaultMinutes = defaultLeadMinutes,
+                                    defaultLeads = defaultLeads,
                                     onSelect = { chosen ->
-                                        defaultLeadMinutes = chosen ?: 0
-                                        AlertPreferences.setDefaultLeadMinutes(context, defaultLeadMinutes)
+                                        defaultLeads = chosen ?: emptyList()
+                                        AlertPreferences.setDefaultLeads(context, defaultLeads)
                                         showDefaultLeadDialog = false
                                         // Apply the new default to reminders that are already scheduled.
                                         scope.launch {
@@ -2766,7 +2771,7 @@ fun MyReminderRoot(
             "Your list" to "Tap a reminder to open it. Tap its circle to complete it. Swipe left to move it to Recycle, or press and hold for a delete prompt. How far you must swipe is set in Settings & sound under Swipe left to delete. Use the search icon to find reminders by title.",
             "Sort and group" to "The sort icon at the top sets the order and how the list is grouped. Group by Day, Week, Month or Year puts a heading above each period, and reminders with no date or time are collected under No date or time at the end. Choose No grouping for the plain Past and Upcoming view. Grouping applies when sorted by Next reminder time.",
             "Categories" to "Tap the list icon or title at the top left. Add a category, rename it with the pencil icon, or delete it with the bin icon. Deleting a category keeps its reminders and moves them to My reminders, which cannot be deleted. Completed and Recycle are also opened from here.",
-            "Alerts" to "Each reminder uses Light, Medium or Strong. Strong plays your ringtone, vibrates, and shows a full-screen alert with Complete, Snooze and Dismiss. The same Complete, Snooze and Dismiss buttons are on the notification. Choose the ringtone, vibration and snooze time (5 minutes to 1 hour) in Settings & sound. Repeat unanswered alerts brings an alert back as a Strong alert if you do not respond, after 5 to 30 minutes, up to 3 times. With Silent and No Vibration the phone stays quiet. Do Not Disturb is respected unless you turn off Follow Do Not Disturb in Settings. Heads-up alert: set an extra early alert (for example 10 minutes, 1 hour or 1 day before) as the default in Settings, and override it for a single reminder in its own screen under Heads-up. The normal alert still comes at the due time.",
+            "Alerts" to "Each reminder uses Light, Medium or Strong. Strong plays your ringtone, vibrates, and shows a full-screen alert with Complete, Snooze and Dismiss. The same Complete, Snooze and Dismiss buttons are on the notification. Choose the ringtone, vibration and snooze time (5 minutes to 1 hour) in Settings & sound. Repeat unanswered alerts brings an alert back as a Strong alert if you do not respond, after 5 to 30 minutes, up to 3 times. With Silent and No Vibration the phone stays quiet. Do Not Disturb is respected unless you turn off Follow Do Not Disturb in Settings. Heads-up alert: set one or more extra early alerts (for example 1 day before and 30 minutes before) as the default in Settings, and override them for a single reminder in its own screen under Heads-up. The normal alert still comes at the due time.",
             "Galaxy Watch" to "Turn on Remind on Watch in Settings & sound to keep re-alerting your watch every few seconds until you dismiss the alert. While it repeats, a quiet Alerting your watch notice shows on the phone; this keeps the repeats running with the screen off, and it disappears when the alert is dismissed, snoozed, completed or reaches the time limit. You choose the seconds between alerts (3 to 300) and how long it continues, from 1 minute to until dismissed. Only the newest alert repeats at a time, and with One dismissal stops all watch repeats on, dismissing, snoozing or completing any alert ends the repeats. By default Do Not Disturb is respected: while it is on there is no sound, vibration or watch repeat, and the alert shows silently. Turn off Follow Do Not Disturb in Settings to let alerts break through; allow Do Not Disturb access when asked so it works reliably. The phone also stays silent when its ringtone is Silent and vibration is None. Your phone notifications must be mirrored to the watch in the Galaxy Wearable app.",
             "Notification rules" to "Rules turn notifications from other apps into reminders automatically. Open Notification rules from the menu, add a rule, tap From app and tick one app, several apps, or none for any app, then enter the words to match. While a rule has an open reminder, each new matching alert is added to it as a numbered note; a new reminder is created only after that one is completed or deleted. Android must allow MyReminder to read notifications: Settings, Notifications, Device and app notifications. For an app installed outside the Play Store, first open App info, then the menu, then Allow restricted settings.",
             "Rule activity" to "Open Rule activity from the menu to see what each notification rule did with each notification: created a reminder, added to an existing one, did not match, or an error. Test a rule lets you type a sample notification and see which rules would fire without creating anything.",

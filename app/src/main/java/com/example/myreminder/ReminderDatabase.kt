@@ -82,7 +82,7 @@ interface ReminderDao {
 
 @Database(
     entities = [ReminderEntity::class, CategoryEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -92,6 +92,14 @@ abstract class ReminderDatabase : RoomDatabase() {
     companion object {
         @Volatile
         private var INSTANCE: ReminderDatabase? = null
+
+        /** Several heads-up alerts per reminder. Keeps any single heads-up already saved. */
+        private val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reminders ADD COLUMN alertLeadsCsv TEXT")
+                db.execSQL("UPDATE reminders SET alertLeadsCsv = CAST(alertLeadMinutes AS TEXT) WHERE alertLeadMinutes IS NOT NULL")
+            }
+        }
 
         /** Adds the per-reminder heads-up time without touching any existing reminders. */
         private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
@@ -107,7 +115,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                     ReminderDatabase::class.java,
                     "my_reminder_db"
                 )
-                    .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
