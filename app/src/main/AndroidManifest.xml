@@ -105,6 +105,15 @@
                 android:value="Repeats an unanswered reminder alert to the user's watch until dismissed" />
         </service>
 
+        <service
+            android:name=".ScreenshotImportService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Reads screenshots into reminders in the background so the import continues when the app is closed" />
+        </service>
+
     </application>
 
 </manifest>
