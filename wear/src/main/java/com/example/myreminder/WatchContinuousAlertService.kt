@@ -146,6 +146,7 @@ class WatchContinuousAlertService : Service() {
         }
         wakeLock = null
         activeAlertId = null
+        sendBroadcast(Intent(WatchAlertActivity.ACTION_CLOSE_ALERT))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -165,16 +166,6 @@ class WatchContinuousAlertService : Service() {
             Intent(this, WatchContinuousAlertService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val fullScreenIntent = PendingIntent.getActivity(
-            this,
-            2,
-            Intent(this, WatchAlertActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra(WearAlertProtocol.KEY_ALERT_ID, activeAlertId)
-                putExtra(WearAlertProtocol.KEY_TITLE, title)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
         return NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
@@ -182,7 +173,6 @@ class WatchContinuousAlertService : Service() {
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setFullScreenIntent(fullScreenIntent, true)
             .addAction(0, "Dismiss", dismissIntent)
             .build()
     }
