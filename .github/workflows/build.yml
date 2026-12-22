@@ -1,8 +1,6 @@
 name: Build MyReminder APK
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
     inputs:
       ref:
@@ -52,17 +50,18 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
-      - name: Name the APK with its build number
+      - name: Name the APKs with its build number
         shell: bash
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk "out/MyReminder-build${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "out/MyReminder-phone-build${{ github.run_number }}.apk"
+          cp wear/build/outputs/apk/debug/wear-debug.apk "out/MyReminder-wear-build${{ github.run_number }}.apk"
 
       - name: Show APK signing fingerprint
         shell: bash
         run: |
           APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -n 1)
-          CERT=$($APKSIGNER verify --print-certs "out/MyReminder-build${{ github.run_number }}.apk" | grep "SHA-256")
+          CERT=$($APKSIGNER verify --print-certs "out/MyReminder-phone-build${{ github.run_number }}.apk" | grep "SHA-256")
           echo "$CERT"
           echo "### Signing certificate of build ${{ github.run_number }}" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -71,7 +70,7 @@ jobs:
           echo "In the app, open the menu, About. The Signing key line shows the first 16 characters of this value. If they match, this build installs over the installed app without uninstalling." >> $GITHUB_STEP_SUMMARY
           echo "To rebuild this version later: Actions, Run workflow, ref = build-${{ github.run_number }}." >> $GITHUB_STEP_SUMMARY
 
-      - name: Upload Debug APK
+      - name: Upload Debug APKs
         uses: actions/upload-artifact@v4
         with:
           name: MyReminder-build${{ github.run_number }}
