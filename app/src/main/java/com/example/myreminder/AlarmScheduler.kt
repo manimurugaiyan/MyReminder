@@ -1115,6 +1115,13 @@ object AlarmScheduler {
             startAlertEffects(context, reminder.id)
         }
         // Do Not Disturb is respected: no watch repeats are started while it is on.
+        if (!dndActive && !isPulseRepost) {
+            PhoneWearBridge(context.applicationContext).sendAlertToWatch(
+                alertId = reminder.id.toString(),
+                title = reminder.title,
+                repeatMs = 2_000L
+            )
+        }
         if (AlertPreferences.isWatchPulseEnabled(context) && !dndActive) {
             val appContext = context.applicationContext
             if (!isPulseRepost) {
@@ -1226,6 +1233,7 @@ object AlarmScheduler {
         pulseIds(context).forEach { id -> stopWatchPulse(context, id, reason) }
         pulsePrefs(context).edit().clear().apply()
         if (stopService) WatchAlertService.stop(context)
+        PhoneWearBridge(context.applicationContext).sendDismissToWatch("")
     }
 
     /**
@@ -1286,6 +1294,7 @@ object AlarmScheduler {
                 ReminderLog.appendNote(context, reminderId, "Watch repeats: $sent sent, stopped because $reason")
             }
             if (ids.isEmpty()) WatchAlertService.stop(context)
+            PhoneWearBridge(context.applicationContext).sendDismissToWatch(reminderId.toString())
         }
     }
 
