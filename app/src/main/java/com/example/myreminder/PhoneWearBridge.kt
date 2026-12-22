@@ -7,7 +7,7 @@ import org.json.JSONObject
 class PhoneWearBridge(private val context: Context) {
     private val messageClient by lazy { Wearable.getMessageClient(context) }
 
-    fun sendAlertToWatch(alertId: String, title: String, repeatMs: Long = 15_000L) {
+    fun sendAlertToWatch(alertId: String, title: String, repeatMs: Long = 2_000L) {
         val payload = JSONObject()
             .put(WearAlertProtocol.KEY_ALERT_ID, alertId)
             .put(WearAlertProtocol.KEY_TITLE, title)
