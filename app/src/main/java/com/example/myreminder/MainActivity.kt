@@ -343,10 +343,10 @@ fun MyReminderRoot(
     var draftImageUri by remember { mutableStateOf<String?>(null) }
     var draftCategoryId by remember { mutableStateOf(1L) }
     var draftAlertStrength by remember { mutableStateOf(AlertPreferences.getDefaultAlertStrength(context)) }
+    var draftLeadMinutes by remember { mutableStateOf<Int?>(null) }
     var draftIsStarred by remember { mutableStateOf(false) }
 
     var viewingReminderId by remember { mutableStateOf<Long?>(null) }
-    var isImporting by remember { mutableStateOf(false) }
     var importedCandidates by remember { mutableStateOf<List<ImportCandidate>>(emptyList()) }
     var selectedImportIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var showImportDialog by remember { mutableStateOf(false) }
@@ -357,6 +357,8 @@ fun MyReminderRoot(
     var backupSettingsRefresh by remember { mutableIntStateOf(0) }
     var dismissStopsAll by remember { mutableStateOf(AlertPreferences.isDismissStopsAllWatchRepeats(context)) }
     var followDnd by remember { mutableStateOf(AlertPreferences.isFollowDnd(context)) }
+    var defaultLeadMinutes by remember { mutableIntStateOf(AlertPreferences.getDefaultLeadMinutes(context)) }
+    var showDefaultLeadDialog by remember { mutableStateOf(false) }
     var aiImportOn by remember { mutableStateOf(AiImport.isSwitchedOn(context)) }
     var aiApiKey by remember { mutableStateOf(AiImport.apiKey(context)) }
     var aiModel by remember { mutableStateOf(AiImport.model(context)) }
@@ -438,6 +440,7 @@ fun MyReminderRoot(
         swipeDeletePercent = AlertPreferences.getSwipeDeletePercent(context)
         dismissStopsAll = AlertPreferences.isDismissStopsAllWatchRepeats(context)
         followDnd = AlertPreferences.isFollowDnd(context)
+        defaultLeadMinutes = AlertPreferences.getDefaultLeadMinutes(context)
         snoozeMinutes = AlertPreferences.getSnoozeMinutes(context)
         escalationMinutes = AlertPreferences.getEscalationMinutes(context)
         selectedWidgetTheme = WidgetColorTheme.fromKey(AlertPreferences.getWidgetThemeKey(context))
@@ -829,55 +832,73 @@ fun MyReminderRoot(
         }
     }
 
+    var importOverlayHidden by remember { mutableStateOf(false) }
+    val importState by ImportCoordinator.state.collectAsState()
+
+    // Shows the review list for a finished import, flagging reminders that already exist.
+    fun openImportReview(list: List<ImportCandidate>) {
+        importedCandidates = list
+        val existingKeys = (activeReminders + completedReminders)
+            .map { r -> importKey(converters, r.title, r.triggerTimeMillis, r.repeatRuleJson) }
+            .toSet()
+        val seenKeys = mutableSetOf<String>()
+        val duplicateIdx = mutableSetOf<Int>()
+        list.forEachIndexed { i, c ->
+            val key = importKey(converters, c.title, c.triggerTimeMillis, converters.repeatRuleToJson(c.repeatRule))
+            if (key in existingKeys || !seenKeys.add(key)) duplicateIdx.add(i)
+        }
+        importDuplicateIndices = duplicateIdx
+        selectedImportIndices = list.indices.toSet() - duplicateIdx
+        showImportDialog = true
+    }
+
     val screenshotImportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetMultipleContents()
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
-            isImporting = true
+            importOverlayHidden = false
+            ImportCoordinator.running("Preparing your screenshots…")
             scope.launch {
-                var candidates: List<ImportCandidate> = emptyList()
-                var aiMessage: String? = null
-                if (AiImport.isEnabled(context)) {
-                    // AI reading first: understands invitations, lists, places and repeat wording.
-                    val ai = AiImport.extract(context, uris, System.currentTimeMillis())
-                    candidates = ai.candidates
-                    aiMessage = ai.error
-                }
-                if (candidates.isEmpty()) {
-                    // On-device reading: one reminder for an event page, one per row for a list.
-                    val local = mutableListOf<ImportCandidate>()
-                    for (u in uris) {
-                        local += LocalScreenshotReader.read(ReminderImporter.ocrVisualLines(context, u))
+                // Copy the images into the app first, so the import can keep going after the picker closes
+                // and while the app is in the background.
+                val paths = withContext(Dispatchers.IO) {
+                    val dir = java.io.File(context.cacheDir, "import").apply {
+                        mkdirs()
+                        listFiles()?.forEach { it.delete() }
                     }
-                    candidates = local
-                    if (candidates.isEmpty()) {
-                        candidates = ReminderImporter.extractRemindersFromScreenshots(context, uris)
-                            .map { ImportCandidate(it.title, it.triggerTimeMillis, it.repeatRule) }
+                    uris.mapIndexedNotNull { i, u ->
+                        try {
+                            val file = java.io.File(dir, "shot_${System.currentTimeMillis()}_$i")
+                            val input = context.contentResolver.openInputStream(u) ?: return@mapIndexedNotNull null
+                            input.use { stream -> file.outputStream().use { out -> stream.copyTo(out) } }
+                            file.absolutePath
+                        } catch (_: Exception) {
+                            null
+                        }
                     }
                 }
-                isImporting = false
-                if (aiMessage != null) {
-                    Toast.makeText(context, "AI reading unavailable ($aiMessage). Used on-device reading instead.", Toast.LENGTH_LONG).show()
-                }
-                if (candidates.isEmpty()) {
-                    Toast.makeText(context, "No reminders detected in selected screenshots", Toast.LENGTH_LONG).show()
-                } else {
-                    importedCandidates = candidates
-                    // Flag candidates that already exist (or repeat inside this import) so they are not added twice.
-                    val existingKeys = (activeReminders + completedReminders)
-                        .map { r -> importKey(converters, r.title, r.triggerTimeMillis, r.repeatRuleJson) }
-                        .toSet()
-                    val seenKeys = mutableSetOf<String>()
-                    val duplicateIdx = mutableSetOf<Int>()
-                    importedCandidates.forEachIndexed { i, c ->
-                        val key = importKey(converters, c.title, c.triggerTimeMillis, converters.repeatRuleToJson(c.repeatRule))
-                        if (key in existingKeys || !seenKeys.add(key)) duplicateIdx.add(i)
-                    }
-                    importDuplicateIndices = duplicateIdx
-                    selectedImportIndices = candidates.indices.toSet() - duplicateIdx
-                    showImportDialog = true
+                if (paths.isEmpty()) {
+                    ImportCoordinator.fail(context, "Could not read the selected images")
+                } else if (!ScreenshotImportService.start(context, paths)) {
+                    ImportCoordinator.fail(context, "Android would not start the import. Try again with the app open.")
                 }
             }
+        }
+    }
+
+    LaunchedEffect(Unit) { ImportCoordinator.restoreIfPending(context) }
+    LaunchedEffect(importState) {
+        when (val st = importState) {
+            is ImportCoordinator.State.Ready -> {
+                val (list, note) = ImportCoordinator.consume(context)
+                if (note != null) Toast.makeText(context, note, Toast.LENGTH_LONG).show()
+                if (list.isNotEmpty()) openImportReview(list)
+            }
+            is ImportCoordinator.State.Failed -> {
+                Toast.makeText(context, st.message, Toast.LENGTH_LONG).show()
+                ImportCoordinator.reset(context)
+            }
+            else -> Unit
         }
     }
 
@@ -907,6 +928,7 @@ fun MyReminderRoot(
                             put("placeName", item.placeName ?: JSONObject.NULL)
                             put("categoryId", item.categoryId)
                             put("alertStrength", item.alertStrength)
+                            put("alertLeadMinutes", item.alertLeadMinutes ?: JSONObject.NULL)
                             put("isStarred", item.isStarred)
                             put("isCompleted", item.isCompleted)
                             put("completedAtMillis", item.completedAtMillis ?: JSONObject.NULL)
@@ -988,6 +1010,7 @@ fun MyReminderRoot(
                                 placeName = if (obj.isNull("placeName")) null else obj.optString("placeName"),
                                 categoryId = obj.optLong("categoryId", 1L),
                                 alertStrength = obj.optString("alertStrength", AlertPreferences.getDefaultAlertStrength(context).name),
+                                alertLeadMinutes = if (obj.has("alertLeadMinutes") && !obj.isNull("alertLeadMinutes")) obj.optInt("alertLeadMinutes") else null,
                                 isStarred = obj.optBoolean("isStarred", false),
                                 isCompleted = obj.optBoolean("isCompleted", false),
                                 completedAtMillis = completedAt,
@@ -1094,6 +1117,7 @@ fun MyReminderRoot(
         draftImageUri = imageUri
         draftCategoryId = catId
         draftAlertStrength = AlertPreferences.getDefaultAlertStrength(context)
+        draftLeadMinutes = null
         draftIsStarred = false
         currentScreen = AppScreen.EDIT
     }
@@ -1109,6 +1133,7 @@ fun MyReminderRoot(
         draftImageUri = reminder.imageUri
         draftCategoryId = reminder.categoryId
         draftAlertStrength = alertStrengthFromString(reminder.alertStrength)
+        draftLeadMinutes = reminder.alertLeadMinutes
         draftIsStarred = reminder.isStarred
         currentScreen = AppScreen.EDIT
     }
@@ -1193,7 +1218,7 @@ fun MyReminderRoot(
                 showCompleted = showCompleted,
                 showRecycle = showRecycle,
                 converters = converters,
-                isImporting = isImporting,
+                isImporting = importState is ImportCoordinator.State.Running,
                 focusQuickAddTrigger = focusQuickAddTrigger,
                 swipeDeleteFraction = swipeDeletePercent / 100f,
                 onSelectCategory = { catId, completed, recycle ->
@@ -1363,6 +1388,9 @@ fun MyReminderRoot(
                 onCategorySelect = { draftCategoryId = it },
                 alertStrength = draftAlertStrength,
                 onAlertStrengthChange = { draftAlertStrength = it },
+                alertLeadMinutes = draftLeadMinutes,
+                defaultLeadMinutes = AlertPreferences.getDefaultLeadMinutes(context),
+                onAlertLeadChange = { draftLeadMinutes = it },
                 isStarred = draftIsStarred,
                 onToggleStar = { draftIsStarred = !draftIsStarred },
                 onCancel = {
@@ -1400,7 +1428,8 @@ fun MyReminderRoot(
                             isDeleted = false,
                             deletedAtMillis = null,
                             createdAtMillis = existing?.createdAtMillis ?: now,
-                            lastModifiedMillis = now
+                            lastModifiedMillis = now,
+                            alertLeadMinutes = draftLeadMinutes
                         )
                         val savedId = withContext(Dispatchers.IO) {
                             if (entity.id == 0L) dao.insertReminder(entity)
@@ -2103,6 +2132,44 @@ fun MyReminderRoot(
                     }
 
                     item {
+                        SettingsCard("Heads-up alert") {
+                            Text(
+                                "An extra early alert before a reminder is due, so you are not alerted only at the due time. This is the default for every reminder; you can change it for a single reminder in its own screen. The normal alert still comes at the due time.",
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { showDefaultLeadDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(LeadTime.describe(defaultLeadMinutes), color = AccentBlue)
+                            }
+                            if (showDefaultLeadDialog) {
+                                LeadTimeDialog(
+                                    current = defaultLeadMinutes,
+                                    allowDefault = false,
+                                    defaultMinutes = defaultLeadMinutes,
+                                    onSelect = { chosen ->
+                                        defaultLeadMinutes = chosen ?: 0
+                                        AlertPreferences.setDefaultLeadMinutes(context, defaultLeadMinutes)
+                                        showDefaultLeadDialog = false
+                                        // Apply the new default to reminders that are already scheduled.
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                dao.getActiveRemindersSync()
+                                                    .filter { it.triggerTimeMillis != null }
+                                                    .forEach { AlarmScheduler.scheduleReminder(context, it) }
+                                            }
+                                        }
+                                    },
+                                    onDismiss = { showDefaultLeadDialog = false }
+                                )
+                            }
+                        }
+                    }
+
+                    item {
                         SettingsCard("Snooze and repeat") {
                             Text("Snooze time", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -2554,6 +2621,47 @@ fun MyReminderRoot(
         RuleActivityDialog(onDismiss = { showRuleActivityDialog = false })
     }
 
+    val runningImport = importState as? ImportCoordinator.State.Running
+    if (runningImport != null && !importOverlayHidden) {
+        var elapsedSeconds by remember { mutableIntStateOf(0) }
+        LaunchedEffect(runningImport.startedAt) {
+            while (true) {
+                elapsedSeconds = ((System.currentTimeMillis() - runningImport.startedAt) / 1000L).toInt()
+                kotlinx.coroutines.delay(1000L)
+            }
+        }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { importOverlayHidden = true }) {
+            Surface(shape = RoundedCornerShape(24.dp), color = CardWhite) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator()
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("Reading your screenshots", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(runningImport.message, color = TextPrimary, fontSize = 14.sp)
+                    Text("${elapsedSeconds}s", color = AccentBlue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "AI reading can take about a minute. You can leave the app: it keeps working in the background and a notification tells you when it is ready to review.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { importOverlayHidden = true }) {
+                            Text("Hide", color = AccentBlue)
+                        }
+                        TextButton(onClick = { ImportCoordinator.cancel(context) }) {
+                            Text("Cancel import", color = PastTimeOrange)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (showVoiceSheet) {
         val voicePreview = remember(voiceText) {
             if (voiceText.isBlank()) null else runCatching { SmartParser.parse(voiceText) }.getOrNull()
@@ -2658,12 +2766,12 @@ fun MyReminderRoot(
             "Your list" to "Tap a reminder to open it. Tap its circle to complete it. Swipe left to move it to Recycle, or press and hold for a delete prompt. How far you must swipe is set in Settings & sound under Swipe left to delete. Use the search icon to find reminders by title.",
             "Sort and group" to "The sort icon at the top sets the order and how the list is grouped. Group by Day, Week, Month or Year puts a heading above each period, and reminders with no date or time are collected under No date or time at the end. Choose No grouping for the plain Past and Upcoming view. Grouping applies when sorted by Next reminder time.",
             "Categories" to "Tap the list icon or title at the top left. Add a category, rename it with the pencil icon, or delete it with the bin icon. Deleting a category keeps its reminders and moves them to My reminders, which cannot be deleted. Completed and Recycle are also opened from here.",
-            "Alerts" to "Each reminder uses Light, Medium or Strong. Strong plays your ringtone, vibrates, and shows a full-screen alert with Complete, Snooze and Dismiss. The same Complete, Snooze and Dismiss buttons are on the notification. Choose the ringtone, vibration and snooze time (5 minutes to 1 hour) in Settings & sound. Repeat unanswered alerts brings an alert back as a Strong alert if you do not respond, after 5 to 30 minutes, up to 3 times. With Silent and No Vibration the phone stays quiet. Do Not Disturb is respected unless you turn off Follow Do Not Disturb in Settings.",
+            "Alerts" to "Each reminder uses Light, Medium or Strong. Strong plays your ringtone, vibrates, and shows a full-screen alert with Complete, Snooze and Dismiss. The same Complete, Snooze and Dismiss buttons are on the notification. Choose the ringtone, vibration and snooze time (5 minutes to 1 hour) in Settings & sound. Repeat unanswered alerts brings an alert back as a Strong alert if you do not respond, after 5 to 30 minutes, up to 3 times. With Silent and No Vibration the phone stays quiet. Do Not Disturb is respected unless you turn off Follow Do Not Disturb in Settings. Heads-up alert: set an extra early alert (for example 10 minutes, 1 hour or 1 day before) as the default in Settings, and override it for a single reminder in its own screen under Heads-up. The normal alert still comes at the due time.",
             "Galaxy Watch" to "Turn on Remind on Watch in Settings & sound to keep re-alerting your watch every few seconds until you dismiss the alert. While it repeats, a quiet Alerting your watch notice shows on the phone; this keeps the repeats running with the screen off, and it disappears when the alert is dismissed, snoozed, completed or reaches the time limit. You choose the seconds between alerts (3 to 300) and how long it continues, from 1 minute to until dismissed. Only the newest alert repeats at a time, and with One dismissal stops all watch repeats on, dismissing, snoozing or completing any alert ends the repeats. By default Do Not Disturb is respected: while it is on there is no sound, vibration or watch repeat, and the alert shows silently. Turn off Follow Do Not Disturb in Settings to let alerts break through; allow Do Not Disturb access when asked so it works reliably. The phone also stays silent when its ringtone is Silent and vibration is None. Your phone notifications must be mirrored to the watch in the Galaxy Wearable app.",
             "Notification rules" to "Rules turn notifications from other apps into reminders automatically. Open Notification rules from the menu, add a rule, tap From app and tick one app, several apps, or none for any app, then enter the words to match. While a rule has an open reminder, each new matching alert is added to it as a numbered note; a new reminder is created only after that one is completed or deleted. Android must allow MyReminder to read notifications: Settings, Notifications, Device and app notifications. For an app installed outside the Play Store, first open App info, then the menu, then Allow restricted settings.",
             "Rule activity" to "Open Rule activity from the menu to see what each notification rule did with each notification: created a reminder, added to an existing one, did not match, or an error. Test a rule lets you type a sample notification and see which rules would fire without creating anything.",
             "Health check" to "Open Health check from the menu to see whether notifications, exact alarms, full-screen alerts, battery, notification access and automatic backup are set up for reliable alerts. Each problem has a button that opens the right settings screen, and the list updates when you come back.",
-            "Import from screenshots" to "From the menu choose Import from screenshots and pick one or more images. An invitation or event page becomes one reminder with its date, time and place. A list of reminders becomes one reminder per row, with its repeat. You review the list before anything is saved. A reminder that already exists with the same title, time and repeat is marked Already exists and left unselected. For the best results turn on Use AI to read screenshots in Settings and paste a free Google Gemini API key (aistudio.google.com/apikey); without it the text is read on the phone and the same rules are applied.",
+            "Import from screenshots" to "From the menu choose Import from screenshots and pick one or more images. A progress box shows while they are read; you can tap Hide or leave the app, because the import keeps running in the background and a notification tells you when it is ready. An invitation or event page becomes one reminder with its date, time and place. A list of reminders becomes one reminder per row, with its repeat. You review the list before anything is saved. A reminder that already exists with the same title, time and repeat is marked Already exists and left unselected. For the best results turn on Use AI to read screenshots in Settings and paste a free Google Gemini API key (aistudio.google.com/apikey); without it the text is read on the phone.",
             "Reminder log" to "In Settings & sound, View reminder log shows when each reminder triggered and what happened: Completed, Dismissed manually (with how it was dismissed), Snoozed, or No action taken. The top line summarises the last 7 days. Filter by outcome, or choose Rule runs to see what each notification rule did: which app and notification triggered it, whether it created a reminder or skipped it and why. A reminder created by a rule says so in its own entry. Export CSV saves everything as a spreadsheet file. Choose 7, 14, 30 or 90 days, or Never, to have old entries deleted automatically.",
             "Backup and restore" to "Export backup saves reminders, notification rules and settings to a JSON file. Restore backup reads it back, and restoring the same file twice will not create duplicates. Automatic backup in Settings & sound saves a backup daily or weekly to a folder you choose and keeps the newest 7, so your data survives an uninstall. If earlier restores left duplicates, use Remove duplicate reminders.",
             "Completed and Recycle" to "Completed reminders stay in Completed. Deleted reminders stay in Recycle and can be restored. Recycle is emptied automatically after the number of days you choose in Settings & sound, or use Empty recycle in the menu.",
