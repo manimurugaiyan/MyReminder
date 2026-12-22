@@ -10,10 +10,15 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.media.AudioAttributes
+import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +37,7 @@ class WatchContinuousAlertService : Service() {
     private var pulseJob: Job? = null
     private var activeAlertId: String? = null
     private var sensorManager: SensorManager? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private var lastShakeMs = 0L
 
     private val shakeListener = object : SensorEventListener {
@@ -56,7 +62,8 @@ class WatchContinuousAlertService : Service() {
             ACTION_START -> {
                 activeAlertId = intent.getStringExtra(WearAlertProtocol.KEY_ALERT_ID)
                 val title = intent.getStringExtra(WearAlertProtocol.KEY_TITLE) ?: "Reminder"
-                val repeatMs = intent.getLongExtra(WearAlertProtocol.KEY_REPEAT_MS, 15_000L).coerceAtLeast(3_000L)
+                val repeatMs = intent.getLongExtra(WearAlertProtocol.KEY_REPEAT_MS, 2_000L).coerceAtLeast(1_500L)
+                acquireWakeLock()
                 startForeground(NOTIFICATION_ID, buildNotification(title))
                 registerShakeDismiss()
                 startVibrationLoop(repeatMs)
@@ -66,14 +73,45 @@ class WatchContinuousAlertService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun acquireWakeLock() {
+        val pm = getSystemService(PowerManager::class.java)
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MyReminder:WearContinuousAlert").apply {
+            setReferenceCounted(false)
+            acquire(MAX_RUN_MS)
+        }
+    }
+
+    private fun getVibrator(): Vibrator? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
     private fun startVibrationLoop(repeatMs: Long) {
         pulseJob?.cancel()
-        val vibrator = getSystemService(Vibrator::class.java)
+        val vibrator = getVibrator()
+        val effect = VibrationEffect.createWaveform(longArrayOf(0, 500, 200, 500), -1)
+
         pulseJob = scope.launch {
             while (isActive) {
-                vibrator?.vibrate(
-                    VibrationEffect.createWaveform(longArrayOf(0, 450, 250, 450), -1)
-                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val attrs = VibrationAttributes.Builder()
+                        .setUsage(VibrationAttributes.USAGE_ALARM)
+                        .build()
+                    vibrator?.vibrate(effect, attrs)
+                } else {
+                    @Suppress("DEPRECATION")
+                    val audioAttrs = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    @Suppress("DEPRECATION")
+                    vibrator?.vibrate(effect, audioAttrs)
+                }
                 delay(repeatMs)
             }
         }
@@ -102,6 +140,11 @@ class WatchContinuousAlertService : Service() {
     private fun stopAlert() {
         pulseJob?.cancel()
         sensorManager?.unregisterListener(shakeListener)
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+        }
+        wakeLock = null
         activeAlertId = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -111,19 +154,35 @@ class WatchContinuousAlertService : Service() {
         val channelId = "watch_alert_channel"
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(channelId, "Watch Alerts", NotificationManager.IMPORTANCE_HIGH)
+            NotificationChannel(channelId, "Watch Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)
+                enableVibration(false)
+            }
         )
         val dismissIntent = PendingIntent.getService(
             this,
             1,
             Intent(this, WatchContinuousAlertService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val fullScreenIntent = PendingIntent.getActivity(
+            this,
+            2,
+            Intent(this, WatchAlertActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(WearAlertProtocol.KEY_ALERT_ID, activeAlertId)
+                putExtra(WearAlertProtocol.KEY_TITLE, title)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
+            .setContentText("Shake or tap Dismiss to stop")
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setFullScreenIntent(fullScreenIntent, true)
             .addAction(0, "Dismiss", dismissIntent)
             .build()
     }
@@ -140,5 +199,6 @@ class WatchContinuousAlertService : Service() {
         const val ACTION_START = "com.example.myreminder.ACTION_START_WATCH_ALERT"
         const val ACTION_STOP = "com.example.myreminder.ACTION_STOP_WATCH_ALERT"
         const val NOTIFICATION_ID = 9001
+        private const val MAX_RUN_MS = 10 * 60 * 1000L
     }
 }
