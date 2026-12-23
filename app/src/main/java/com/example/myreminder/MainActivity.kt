@@ -2405,86 +2405,88 @@ fun MyReminderRoot(
                                 ) {
                                     Text("Get a free key at aistudio.google.com/apikey", color = AccentBlue, fontSize = 13.sp)
                                 }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf(AiImport.MODEL_NEWEST to "Newest", AiImport.MODEL_OLDER to "2.5 Flash").forEach { (id, label) ->
-                                        FilterChip(
-                                            selected = aiModel == id,
-                                            onClick = {
-                                                aiModel = id
-                                                AiImport.setModel(context, id)
-                                            },
-                                            label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
-                                        )
+                                var modelMenuExpanded by remember { mutableStateOf(false) }
+                                var modelOptions by remember { mutableStateOf(AiImport.cachedModels(context)) }
+                                var refreshingModels by remember { mutableStateOf(false) }
+                                val scope = rememberCoroutineScope()
+
+                                LaunchedEffect(aiImportOn, aiApiKey) {
+                                    if (aiImportOn && aiApiKey.isNotBlank()) {
+                                        refreshingModels = true
+                                        modelOptions = AiImport.fetchModels(context, forceRefresh = false)
+                                        refreshingModels = false
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                OutlinedTextField(
-                                    value = aiModel,
-                                    onValueChange = {
-                                        aiModel = it.trim()
-                                        if (aiModel.isNotEmpty()) AiImport.setModel(context, aiModel)
-                                    },
-                                    label = { Text("Model name") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    "Uses the free Gemini API from Google AI Studio (limits apply; a free key is enough). If you see a model or limit error, open aistudio.google.com, check which models your free key can use, and type that name above. On Google's free tier, submitted content may be used to improve Google products, so avoid private screenshots. The screenshot leaves the phone only when you import with this switched on. The key stays on this phone and is not included in backups.",
-                                    fontSize = 11.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                    }
 
-                    item {
-                        SettingsCard("Backup") {
-                            AutoBackupSettings(
-                                refreshKey = backupSettingsRefresh,
-                                onPickFolder = { pickBackupFolderLauncher.launch(null) }
-                            )
-                        }
-                    }
-
-                    item {
-                        SettingsCard("Import log") {
-                            Text(
-                                "Diagnostics from the latest screenshot import (Gemini batches, OCR lines, fallback reason, and parsed items).",
-                                fontSize = 12.sp,
-                                color = TextSecondary
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = { showImportLogDialog = true },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("View import log", color = AccentBlue)
-                            }
-                        }
-                    }
-
-                    item {
-                        SettingsCard("Reminder log") {
-                            Text("Reminder Log (auto-delete)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            val logDayPresets = listOf(7, 14, 30, 90, 0)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                logDayPresets.forEach { days ->
-                                    val label = if (days == 0) "Never" else "${days}d"
-                                    FilterChip(
-                                        modifier = Modifier.weight(1f),
-                                        selected = logRetentionDays == days,
-                                        onClick = {
-                                            logRetentionDays = days
-                                            AlertPreferences.setLogRetentionDays(context, days)
-                                            ReminderLog.purgeOld(context)
-                                        },
-                                        label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                                val selectedModelId = AiImport.model(context)
+                                val currentOption = modelOptions.firstOrNull { it.id == selectedModelId }
+                                    ?: AiImport.ModelOption(
+                                        id = selectedModelId,
+                                        displayName = selectedModelId,
+                                        isLatest = selectedModelId == AiImport.MODEL_NEWEST
                                     )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        OutlinedButton(
+                                            onClick = { modelMenuExpanded = true },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            val tag = if (currentOption.isLatest) " [Latest]" else ""
+                                            Text(
+                                                "${currentOption.displayName}$tag (${currentOption.id})",
+                                                color = TextPrimary,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = modelMenuExpanded,
+                                            onDismissRequest = { modelMenuExpanded = false }
+                                        ) {
+                                            modelOptions.forEach { opt ->
+                                                val badge = if (opt.isLatest) "  • Latest" else ""
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Column {
+                                                            Text(
+                                                                "${opt.displayName}$badge",
+                                                                fontWeight = if (opt.id == selectedModelId) FontWeight.Bold else FontWeight.Normal,
+                                                                color = if (opt.isLatest) AccentBlue else TextPrimary,
+                                                                fontSize = 13.sp
+                                                            )
+                                                            Text(
+                                                                opt.id,
+                                                                color = TextSecondary,
+                                                                fontSize = 11.sp
+                                                            )
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        AiImport.setModel(context, opt.id)
+                                                        modelMenuExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                refreshingModels = true
+                                                modelOptions = AiImport.fetchModels(context, forceRefresh = true)
+                                                refreshingModels = false
+                                            }
+                                        },
+                                        enabled = !refreshingModels
+                                    ) {
+                                        Text(if (refreshingModels) "..." else "Refresh", color = AccentBlue, fontSize = 12.sp)
+                                    }
                                 }
                             }
                             Spacer(modifier = Modifier.height(8.dp))

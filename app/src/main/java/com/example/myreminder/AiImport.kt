@@ -181,11 +181,157 @@ Rules:
                 if (mergedCandidates.isEmpty() && lastError != null) {
                     return@withContext AiResult(emptyList(), lastError)
                 }
-                AiResult(mergedCandidates, null)
+                val nonNullTitles = mergedCandidates
+                    .filter { it.triggerTimeMillis != null }
+                    .map { it.title.lowercase(Locale.US).replace(Regex("""[^a-z0-9]+"""), " ").trim() }
+                    .toSet()
+                val filteredCandidates = mergedCandidates.filterNot { c ->
+                    c.triggerTimeMillis == null &&
+                        nonNullTitles.contains(c.title.lowercase(Locale.US).replace(Regex("""[^a-z0-9]+"""), " ").trim())
+                }
+                                AiResult(filteredCandidates, null)
             } catch (e: Exception) {
                 AiResult(emptyList(), e.localizedMessage ?: e.javaClass.simpleName)
             }
         }
+
+
+    data class ModelOption(
+        val id: String,
+        val displayName: String,
+        val isLatest: Boolean = false
+    )
+
+    private const val MODELS_CACHE_KEY = "cached_models_json"
+    private const val MODELS_CACHE_TIME_KEY = "cached_models_time"
+    private const val MODELS_CACHE_TTL_MS = 6L * 3600_000L
+
+    fun cachedModels(context: Context): List<ModelOption> {
+        val raw = prefs(context).getString(MODELS_CACHE_KEY, null) ?: return defaultModels()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<ModelOption>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id").trim()
+                if (id.isEmpty()) continue
+                list.add(
+                    ModelOption(
+                        id = id,
+                        displayName = o.optString("displayName", id),
+                        isLatest = o.optBoolean("isLatest", false)
+                    )
+                )
+            }
+            if (list.isEmpty()) defaultModels() else list
+        }.getOrElse { defaultModels() }
+    }
+
+    fun defaultModels(): List<ModelOption> = listOf(
+        ModelOption(MODEL_NEWEST, "Gemini 3.8 Flash", isLatest = true),
+        ModelOption("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", isLatest = false),
+        ModelOption(MODEL_OLDER, "Gemini 2.5 Flash", isLatest = false)
+    )
+
+    suspend fun fetchModels(context: Context, forceRefresh: Boolean = false): List<ModelOption> =
+        withContext(Dispatchers.IO) {
+            val p = prefs(context)
+            val cachedAt = p.getLong(MODELS_CACHE_TIME_KEY, 0L)
+            val cached = cachedModels(context)
+            if (!forceRefresh && cachedAt > 0L && (System.currentTimeMillis() - cachedAt) < MODELS_CACHE_TTL_MS) {
+                return@withContext cached
+            }
+            val key = apiKey(context)
+            if (key.isBlank()) return@withContext cached
+
+            runCatching {
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    setRequestProperty("x-goog-api-key", key)
+                }
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                conn.disconnect()
+                if (code !in 200..299 || body.isBlank()) return@withContext cached
+
+                val root = JSONObject(body)
+                val modelsArr = root.optJSONArray("models") ?: return@withContext cached
+                val parsed = mutableListOf<Pair<String, String>>()
+                for (i in 0 until modelsArr.length()) {
+                    val m = modelsArr.optJSONObject(i) ?: continue
+                    val methods = m.optJSONArray("supportedGenerationMethods")
+                    var supportsGenerate = false
+                    if (methods != null) {
+                        for (j in 0 until methods.length()) {
+                            if (methods.optString(j) == "generateContent") {
+                                supportsGenerate = true
+                                break
+                            }
+                        }
+                    }
+                    if (!supportsGenerate) continue
+                    val rawName = m.optString("name").removePrefix("models/").trim()
+                    if (rawName.isEmpty()) continue
+                    if (!rawName.contains("gemini", ignoreCase = true)) continue
+                    if (rawName.contains("embedding", ignoreCase = true) ||
+                        rawName.contains("imagen", ignoreCase = true) ||
+                        rawName.contains("veo", ignoreCase = true) ||
+                        rawName.contains("lyria", ignoreCase = true) ||
+                        rawName.contains("tts", ignoreCase = true) ||
+                        rawName.contains("audio", ignoreCase = true)
+                    ) continue
+                    val disp = m.optString("displayName").ifBlank { rawName }
+                    parsed.add(rawName to disp)
+                }
+                if (parsed.isEmpty()) return@withContext cached
+
+                // Sort newest/highest version first so index 0 is tagged Latest
+                val sorted = parsed.distinctBy { it.first }.sortedWith { a, b ->
+                    val scoreA = modelSortKey(a.first)
+                    val scoreB = modelSortKey(b.first)
+                    scoreB.compareTo(scoreA)
+                }
+                val latestId = sorted.first().first
+                val options = sorted.mapIndexed { idx, (id, disp) ->
+                    ModelOption(
+                        id = id,
+                        displayName = disp,
+                        isLatest = idx == 0 || id == MODEL_NEWEST || id == latestId
+                    )
+                }
+                val outArr = JSONArray()
+                options.forEach { opt ->
+                    outArr.put(
+                        JSONObject()
+                            .put("id", opt.id)
+                            .put("displayName", opt.displayName)
+                            .put("isLatest", opt.isLatest)
+                    )
+                }
+                p.edit()
+                    .putString(MODELS_CACHE_KEY, outArr.toString())
+                    .putLong(MODELS_CACHE_TIME_KEY, System.currentTimeMillis())
+                    .apply()
+                options
+            }.getOrElse { cached }
+        }
+
+    private fun modelSortKey(id: String): String {
+        val lower = id.lowercase(Locale.US)
+        val ver = Regex("""(\d+(?:\.\d+)?)""").find(lower)?.groupValues?.get(1) ?: "0"
+        val paddedVer = ver.split(".").joinToString(".") { it.padStart(3, '0') }
+        val tier = when {
+            "pro" in lower -> "3"
+            "flash" in lower && "lite" !in lower -> "2"
+            "flash-lite" in lower || "lite" in lower -> "1"
+            else -> "0"
+        }
+        return "$paddedVer|$tier|$lower"
+    }
 
     private fun post(apiKey: String, model: String, body: String): Pair<Int, String> {
         val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
@@ -381,6 +527,7 @@ Rules:
             val o = arr.optJSONObject(i) ?: continue
             val rawTitle = nullableString(o, "title") ?: continue
             val cleaned = cleanListTitle(rawTitle) ?: continue
+            if (cleaned.matches(Regex("""(?i)^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?$"""))) continue
             val date = nullableString(o, "date")?.takeIf { Regex("""\d{4}-\d{1,2}-\d{1,2}""").matches(it) }
             val time = nullableString(o, "time")?.takeIf { Regex("""\d{1,2}:\d{2}""").matches(it) }
             val trigger = anchorYearIfStale(triggerMillis(date, time, nowMillis), nowMillis)
@@ -430,9 +577,14 @@ Rules:
         val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
         val year = cal.get(java.util.Calendar.YEAR)
         val nowYear = nowCal.get(java.util.Calendar.YEAR)
-        if (year < nowYear - 1) {
+        if (year < nowYear || triggerMillis < nowMillis - 7L * 86_400_000L) {
+            val origMonth = cal.get(java.util.Calendar.MONTH)
+            val origDay = cal.get(java.util.Calendar.DAY_OF_MONTH)
             cal.set(java.util.Calendar.YEAR, nowYear)
-            if (cal.timeInMillis < nowMillis - 30L * 86_400_000L) {
+            cal.set(java.util.Calendar.MONTH, origMonth)
+            val maxDay = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+            cal.set(java.util.Calendar.DAY_OF_MONTH, origDay.coerceAtMost(maxDay))
+            if (cal.timeInMillis < nowMillis - 7L * 86_400_000L) {
                 cal.add(java.util.Calendar.YEAR, 1)
             }
             return cal.timeInMillis
