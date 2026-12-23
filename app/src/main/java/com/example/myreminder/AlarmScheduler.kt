@@ -372,6 +372,8 @@ object AlertPreferences {
             put(KEY_DISMISS_STOPS_ALL, isDismissStopsAllWatchRepeats(context))
             put(KEY_FOLLOW_DND, isFollowDnd(context))
             put(KEY_DEFAULT_LEADS, LeadTime.format(getDefaultLeads(context)))
+            put(KEY_GROUP_MODE, getGroupModeName(context))
+            put(KEY_DEFAULT_LEAD_MINUTES, prefs(context).getInt(KEY_DEFAULT_LEAD_MINUTES, 0))
         }
     }
 
@@ -455,6 +457,12 @@ object AlertPreferences {
         }
         if (obj.has(KEY_LOG_RETENTION_DAYS)) {
             editor.putInt(KEY_LOG_RETENTION_DAYS, obj.optInt(KEY_LOG_RETENTION_DAYS, 30))
+        }
+        if (obj.has(KEY_GROUP_MODE)) {
+            editor.putString(KEY_GROUP_MODE, obj.optString(KEY_GROUP_MODE, "NONE"))
+        }
+        if (obj.has(KEY_DEFAULT_LEAD_MINUTES)) {
+            editor.putInt(KEY_DEFAULT_LEAD_MINUTES, obj.optInt(KEY_DEFAULT_LEAD_MINUTES, 0))
         }
         editor.apply()
     }
@@ -840,7 +848,7 @@ object AlarmScheduler {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID_SILENT)
+        val notification = NotificationCompat.Builder(context, channelIdFor(context, CHANNEL_LIGHT))
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle("Snoozed until $timeText")
             .setContentText(title)
@@ -2064,6 +2072,39 @@ object ReminderLog {
             val before = list.size
             applyRetention(context, list)
             if (list.size != before) writeAll(context, list)
+        }
+    }
+
+    fun exportJsonArray(context: Context): org.json.JSONArray {
+        synchronized(lock) {
+            val f = file(context)
+            if (!f.exists()) return org.json.JSONArray()
+            return runCatching { org.json.JSONArray(f.readText()) }.getOrElse { org.json.JSONArray() }
+        }
+    }
+
+    fun importJsonArray(context: Context, arr: org.json.JSONArray?) {
+        if (arr == null || arr.length() == 0) return
+        synchronized(lock) {
+            val existing = readAll(context).toMutableList()
+            val seen = existing.map { "${it.reminderId}|${it.triggeredAtMillis}|${it.outcome}|${it.title}" }.toMutableSet()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val entry = Entry(
+                    reminderId = o.optLong("rid"),
+                    title = o.optString("title", ""),
+                    triggeredAtMillis = o.optLong("trig"),
+                    outcome = o.optString("outcome", PENDING),
+                    outcomeAtMillis = if (o.has("outAt") && !o.isNull("outAt")) o.optLong("outAt") else null,
+                    note = o.optString("note", "")
+                )
+                val key = "${entry.reminderId}|${entry.triggeredAtMillis}|${entry.outcome}|${entry.title}"
+                if (seen.add(key)) {
+                    existing.add(entry)
+                }
+            }
+            val trimmed = existing.sortedByDescending { it.triggeredAtMillis }.take(MAX_ENTRIES)
+            writeAll(context, trimmed)
         }
     }
 
