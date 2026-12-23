@@ -138,6 +138,57 @@ private data class LogRow(
 )
 
 /** Title compared without case, extra spaces or surrounding whitespace. */
+
+private fun formatReminderForShare(
+    reminder: ReminderEntity,
+    categoryName: String?,
+    converters: Converters
+): String = buildString {
+    append("Reminder: ").append(reminder.title.trim())
+    reminder.triggerTimeMillis?.let { trig ->
+        val fmt = SimpleDateFormat(
+            if (reminder.isAllDay) "EEE, MMM d, yyyy" else "EEE, MMM d, yyyy 'at' h:mm a",
+            Locale.getDefault()
+        )
+        append("\nWhen: ").append(fmt.format(Date(trig)))
+    }
+    val rule = converters.jsonToRepeatRule(reminder.repeatRuleJson)
+    if (rule.enabled && rule.unit != RepeatUnit.NONE) {
+        append("\nRepeat: ").append(rule.getSummaryText(reminder.triggerTimeMillis))
+    }
+    if (!reminder.placeName.isNullOrBlank()) {
+        append("\nPlace: ").append(reminder.placeName)
+    }
+    if (!categoryName.isNullOrBlank()) {
+        append("\nCategory: ").append(categoryName)
+    }
+    val checklist = converters.jsonToChecklist(reminder.checklistJson)
+    if (checklist.isNotEmpty()) {
+        append("\nChecklist:")
+        checklist.forEach { item ->
+            append("\n").append(if (item.isChecked) "[x] " else "[ ] ").append(item.text)
+        }
+    }
+}
+
+private fun shareReminder(
+    context: android.content.Context,
+    reminder: ReminderEntity,
+    categoryName: String?,
+    converters: Converters
+) {
+    val text = formatReminderForShare(reminder, categoryName, converters)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, reminder.title)
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(
+        Intent.createChooser(intent, "Share reminder")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+}
+
 private fun normalizedReminderTitle(title: String): String =
     title.trim().replace(Regex("\\s+"), " ").lowercase(Locale.getDefault())
 
@@ -1496,7 +1547,8 @@ fun MyReminderRoot(
                 LaunchedEffect(Unit) { currentScreen = AppScreen.HOME }
             } else {
                 val category = categories.firstOrNull { it.id == reminder.categoryId }
-                DetailScreen(
+                Box(modifier = Modifier.fillMaxSize()) {
+                                    DetailScreen(
                     reminder = reminder,
                     category = category,
                     converters = converters,
@@ -1563,6 +1615,17 @@ fun MyReminderRoot(
                         context.startActivity(Intent.createChooser(shareIntent, "Share reminder"))
                     }
                 )
+                    androidx.compose.material3.FloatingActionButton(
+                        onClick = { shareReminder(context, reminder, category?.name, converters) },
+                        containerColor = AccentBlue,
+                        contentColor = CardWhite,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 20.dp, bottom = 92.dp)
+                    ) {
+                        Text("Share", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp))
+                    }
+                }
             }
         }
     }
@@ -2562,13 +2625,7 @@ fun MyReminderRoot(
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = { showLogDialog = true },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("View reminder log", color = AccentBlue)
-                            }
+
                         }
                     }
 
@@ -2585,6 +2642,23 @@ fun MyReminderRoot(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("View import log", color = AccentBlue)
+                            }
+                        }
+                    }
+
+                    if (settingsCategory == "ALL" || settingsCategory == "AI") item {
+                        SettingsCard("Reminder log") {
+                            Text(
+                                "History of reminder alerts, completions, dismissals, snoozes, and notification-rule actions.",
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { showLogDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("View reminder log", color = AccentBlue)
                             }
                         }
                     }
