@@ -332,6 +332,7 @@ fun MyReminderRoot(
     var focusQuickAddTrigger by remember { mutableIntStateOf(0) }
     var homeRefreshKey by remember { mutableIntStateOf(0) }
     var showLogDialog by remember { mutableStateOf(false) }
+    var showImportLogDialog by remember { mutableStateOf(false) }
 
     var editingReminderId by remember { mutableStateOf<Long?>(null) }
     var draftTitle by remember { mutableStateOf("") }
@@ -2447,6 +2448,23 @@ fun MyReminderRoot(
                     }
 
                     item {
+                        SettingsCard("Import log") {
+                            Text(
+                                "Diagnostics from the latest screenshot import (Gemini batches, OCR lines, fallback reason, and parsed items).",
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { showImportLogDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("View import log", color = AccentBlue)
+                            }
+                        }
+                    }
+
+                    item {
                         SettingsCard("Reminder log") {
                             Text("Reminder Log (auto-delete)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -2606,6 +2624,109 @@ fun MyReminderRoot(
             },
             confirmButton = {
                 TextButton(onClick = { showLogDialog = false }) {
+                    Text("Close", color = AccentBlue, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    if (showImportLogDialog) {
+        var importLogEntries by remember { mutableStateOf(ImportDebugLog.getEntries(context)) }
+        var importLogFilter by remember { mutableStateOf("ALL") }
+        val filters = listOf("ALL", "AI_BATCH", "AI_HTTP", "AI_PARSE", "AI", "OCR", "LOCAL", "FINISH", "CAND")
+        val shownImportRows = if (importLogFilter == "ALL") {
+            importLogEntries
+        } else {
+            importLogEntries.filter { it.tag == importLogFilter }
+        }
+        val rawLogText = remember(importLogEntries) { ImportDebugLog.read(context) }
+
+        AlertDialog(
+            onDismissRequest = { showImportLogDialog = false },
+            containerColor = CardWhite,
+            title = { Text("Import log", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${importLogEntries.size} entries recorded",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        filters.forEach { tag ->
+                            FilterChip(
+                                selected = importLogFilter == tag,
+                                onClick = { importLogFilter = tag },
+                                label = { Text(if (tag == "ALL") "All" else tag, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    if (shownImportRows.isEmpty()) {
+                        Text("No import log entries to show.", color = TextSecondary)
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 380.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            itemsIndexed(shownImportRows) { _, entry ->
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        "[${entry.tag}] ${entry.timestamp}",
+                                        color = AccentBlue,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        entry.message,
+                                        color = TextPrimary,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            clipboard?.setPrimaryClip(
+                                android.content.ClipData.newPlainText("MyReminder Import Log", rawLogText)
+                            )
+                            android.widget.Toast.makeText(context, "Import log copied", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Text("Copy", color = AccentBlue)
+                    }
+                    TextButton(
+                        onClick = {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "MyReminder Import Log")
+                                putExtra(Intent.EXTRA_TEXT, rawLogText)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share import log"))
+                        }
+                    ) {
+                        Text("Share", color = AccentBlue)
+                    }
+                    TextButton(
+                        onClick = {
+                            ImportDebugLog.clear(context)
+                            importLogEntries = emptyList()
+                        }
+                    ) {
+                        Text("Clear", color = TextSecondary)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showImportLogDialog = false }) {
                     Text("Close", color = AccentBlue, fontWeight = FontWeight.Bold)
                 }
             }

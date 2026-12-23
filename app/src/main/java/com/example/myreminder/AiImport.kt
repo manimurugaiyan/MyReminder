@@ -124,7 +124,9 @@ Rules:
                         )
                         .toString()
 
+                    ImportDebugLog.append(context, "AI_BATCH", "offset=$offset size=${batch.size} totalTiles=${allTiles.size}")
                     val (code, response) = post(key, model(context), body)
+                    ImportDebugLog.append(context, "AI_HTTP", "offset=$offset code=$code bytes=${response.length}")
                     if (code !in 200..299) {
                         val message = runCatching {
                             JSONObject(response).optJSONObject("error")?.optString("message")
@@ -156,7 +158,9 @@ Rules:
                         if (!part.optBoolean("thought", false)) text += part.optString("text")
                     }
                     if (text.isNotBlank()) {
-                        for (c in parseReminders(text, nowMillis)) {
+                        val parsedBatch = parseReminders(text, nowMillis)
+                        ImportDebugLog.append(context, "AI_PARSE", "offset=$offset parsed=${parsedBatch.size}")
+                        for (c in parsedBatch) {
                             val key = c.title.lowercase(Locale.US) + "|" + (c.triggerTimeMillis ?: 0L)
                             if (seenKeys.add(key)) mergedCandidates.add(c)
                         }

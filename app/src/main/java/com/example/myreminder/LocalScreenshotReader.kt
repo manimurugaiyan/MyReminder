@@ -224,12 +224,28 @@ object LocalScreenshotReader {
     /**
      * Explodes OCR lines that accidentally packed multiple fields or adjacent cards onto one line.
      */
+    private val LEADING_REPEAT_RE = Regex(
+        """(?i)^(?:[0OG○◯〇↻⇄]\s*)?(?:this\s+reminder\s+will\s+)?(?:repeats?\s+)?(every\s+(?:\d+\s+)?(?:day|week|month|year)s?(?:\s+on\s+(?:the\s+(?:\d+|last)(?:st|nd|rd|th)?\s+(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)[a-z]*(?:\s+of\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*)?|(?:(?:sun|mon|tue|tues|wed|th|thu|thur|thurs|fri|sat)[a-z]*\.{0,3}(?:,\s*|\s+))+|the\s+\d{1,2}(?:st|nd|rd|th)))?)\s+(.+)$"""
+    )
+
     private fun expandLines(rawLines: List<String>, nowMillis: Long): List<String> {
         val out = mutableListOf<String>()
         for (raw in rawLines) {
             var s = stripCardChrome(normalize(raw))
-            if (s.isEmpty()) continue
-            if (isNoiseText(s)) continue
+            if (s.isEmpty() || isNoiseText(s)) continue
+
+            // If line starts with "Every ... <next title>", split repeat off first.
+            val leadMatch = LEADING_REPEAT_RE.find(s)
+            if (leadMatch != null) {
+                val rep = leadMatch.groupValues[1].trim()
+                val rest = stripCardChrome(leadMatch.groupValues[2].trim())
+                if (rep.isNotEmpty()) out.add(rep)
+                if (rest.isNotEmpty() && !isNoiseText(rest)) {
+                    // Recursively expand the remainder in case it also has a date/repeat
+                    out.addAll(expandLines(listOf(rest), nowMillis))
+                }
+                continue
+            }
 
             // Split trailing repeat clause if attached to a title/date line
             var extractedRepeat: String? = null
@@ -253,7 +269,6 @@ object LocalScreenshotReader {
             }
 
             if (s.isNotEmpty()) {
-                // Split mid-line card boundaries where an OCR glitch left "PMn ", "AMn ", "○ ", or "0 " between two titles
                 val parts = s.split(Regex("""(?i)(?<=(?:am|pm))[n\s]+(?=[A-Z])|\s+[○◯〇]\s+"""))
                     .map { it.trim() }.filter { it.isNotEmpty() }
                 out.addAll(parts)
@@ -323,10 +338,14 @@ object LocalScreenshotReader {
                     cur.dateLine = line
                 }
                 Kind.REPEAT -> {
-                    if (cur.repeatLine != null) {
+                    // A repeat line ALWAYS belongs to the card above it (current card if it has content,
+                    // otherwise the most recently flushed card if that card has no repeat yet).
+                    if (cur.hasContent()) {
+                        cur.repeatLine = line
                         flush()
+                    } else if (drafts.isNotEmpty() && drafts.last().repeatLine == null) {
+                        drafts.last().repeatLine = line
                     }
-                    cur.repeatLine = line
                 }
             }
         }
@@ -334,9 +353,14 @@ object LocalScreenshotReader {
 
         return drafts
             .mapNotNull { d ->
-                val title = cleanTitle(d.titleParts.joinToString(" "))
+                val rawTitle = cleanTitle(d.titleParts.joinToString(" "))
+                // Safety net: strip any leading repeat clause that still slipped into the title
+                val title = rawTitle.replace(
+                    Regex("""(?i)^every\s+(?:\d+\s+)?(?:day|week|month|year)s?(?:\s+on\s+[^A-Z]+)?\s*"""),
+                    ""
+                ).trim()
                 if (title.length < 2 && d.dateLine == null && d.repeatLine == null) return@mapNotNull null
-                val finalTitle = if (title.length >= 2) title else (d.dateLine ?: d.repeatLine ?: return@mapNotNull null)
+                val finalTitle = if (title.length >= 2) title else (d.dateLine ?: return@mapNotNull null)
                 val trigger = d.dateLine?.let { triggerFor(it, nowMillis) }
                 val repeat = d.repeatLine?.let { parseRepeatLine(it, trigger) } ?: RepeatRule()
                 ImportCandidate(

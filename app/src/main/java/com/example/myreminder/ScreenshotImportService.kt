@@ -242,6 +242,8 @@ class ScreenshotImportService : Service() {
     private suspend fun runImport(paths: List<String>) {
         val ctx = applicationContext
         val uris: List<Uri> = paths.map { Uri.fromFile(File(it)) }
+        ImportDebugLog.clear(ctx)
+        ImportDebugLog.append(ctx, "START", "paths=${paths.size}, aiEnabled=${AiImport.isEnabled(ctx)}, model=${AiImport.model(ctx)}")
         try {
             val useAi = AiImport.isEnabled(ctx)
             val firstStep = if (useAi) "Reading with Google Gemini (can take about a minute)…" else "Reading the text on the phone…"
@@ -254,6 +256,7 @@ class ScreenshotImportService : Service() {
                 val ai = AiImport.extract(ctx, uris, System.currentTimeMillis())
                 candidates = ai.candidates
                 aiMessage = ai.error
+                ImportDebugLog.append(ctx, "AI", "count=${candidates.size}, error=${aiMessage ?: "none"}")
             }
             if (candidates.isEmpty()) {
                 if (useAi) {
@@ -261,7 +264,13 @@ class ScreenshotImportService : Service() {
                     updateNotification("Reading the text on the phone…")
                 }
                 val local = mutableListOf<ImportCandidate>()
-                for (u in uris) local += LocalScreenshotReader.read(ReminderImporter.ocrVisualLines(ctx, u))
+                for ((idx, u) in uris.withIndex()) {
+                    val lines = ReminderImporter.ocrVisualLines(ctx, u)
+                    ImportDebugLog.append(ctx, "OCR", "uri#$idx lines=${lines.size} sample=${lines.take(8).joinToString(" | ")}")
+                    val parsed = LocalScreenshotReader.read(lines)
+                    ImportDebugLog.append(ctx, "LOCAL", "uri#$idx candidates=${parsed.size}")
+                    local += parsed
+                }
                 candidates = local
                 if (candidates.isEmpty()) {
                     candidates = ReminderImporter.extractRemindersFromScreenshots(ctx, uris)
@@ -272,6 +281,10 @@ class ScreenshotImportService : Service() {
             if (candidates.isEmpty()) {
                 ImportCoordinator.fail(ctx, "No reminders were detected in the screenshots." + (note?.let { " $it" } ?: ""))
             } else {
+                ImportDebugLog.append(ctx, "FINISH", "total=${candidates.size}, note=${note ?: "none"}")
+                candidates.take(40).forEachIndexed { i, c ->
+                    ImportDebugLog.append(ctx, "CAND", "#$i title=\"${c.title}\" trigger=${c.triggerTimeMillis} repeat=${c.repeatRule.unit}:${c.repeatRule.interval}:${c.repeatRule.weekDays}")
+                }
                 ImportCoordinator.finish(ctx, candidates, note)
             }
         } catch (e: CancellationException) {
