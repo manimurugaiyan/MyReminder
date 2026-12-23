@@ -892,20 +892,6 @@ object AlarmScheduler {
         clearSnoozedUntil(context, reminderId)
     
 
-    fun cancelSnooze(context: Context, reminderId: Long) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pending = buildTriggerPendingIntent(context, reminderId, ACTION_FIRE_REMINDER)
-        try {
-            alarmManager.cancel(pending)
-        } catch (_: Exception) {
-        }
-        cancelSnoozedNotification(context, reminderId)
-        stopAlertEffects(context, reminderId)
-        ReminderWidgetProvider.notifyAllWidgets(context)
-        runCatching {
-            context.sendBroadcast(Intent(ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
-        }
-    }
 }
 
     /** Snoozes for [minutes], or for the user's configured snooze time when [minutes] is 0 or less. */
@@ -925,7 +911,23 @@ object AlarmScheduler {
         showSnoozedNotification(context, reminderId, triggerAt)
         ReminderWidgetProvider.notifyAllWidgets(context)
         runCatching {
-            context.sendBroadcast(Intent(ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+            context.sendBroadcast(Intent(AlarmScheduler.ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+        }
+    }
+
+    fun cancelSnooze(context: Context, reminderId: Long) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pending = buildTriggerPendingIntent(context, reminderId, ACTION_FIRE_REMINDER)
+        try {
+            alarmManager.cancel(pending)
+        } catch (_: Exception) {
+        }
+        clearSnoozedUntil(context, reminderId)
+        cancelSnoozedNotification(context, reminderId)
+        stopAlertEffects(context, reminderId)
+        ReminderWidgetProvider.notifyAllWidgets(context)
+        runCatching {
+            context.sendBroadcast(Intent(AlarmScheduler.ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
         }
     }
 
@@ -1027,7 +1029,7 @@ object AlarmScheduler {
         }
         ReminderWidgetProvider.notifyAllWidgets(context)
         runCatching {
-            context.sendBroadcast(Intent(ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+            context.sendBroadcast(Intent(AlarmScheduler.ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
         }
     }
 
@@ -1789,7 +1791,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 }
                 ReminderWidgetProvider.notifyAllWidgets(context)
         runCatching {
-            context.sendBroadcast(Intent(ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+            context.sendBroadcast(Intent(AlarmScheduler.ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
         }
             } finally {
                 pendingResult.finish()
@@ -1818,7 +1820,7 @@ class BootReceiver : BroadcastReceiver() {
                 }
                 ReminderWidgetProvider.notifyAllWidgets(context)
         runCatching {
-            context.sendBroadcast(Intent(ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+            context.sendBroadcast(Intent(AlarmScheduler.ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
         }
             } finally {
                 pendingResult.finish()
