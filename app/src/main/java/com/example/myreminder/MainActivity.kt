@@ -93,13 +93,15 @@ data class ImportCandidate(
 @Composable
 private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = CardWhite,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-            Spacer(modifier = Modifier.height(10.dp))
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            Spacer(modifier = Modifier.height(8.dp))
             content()
         }
     }
@@ -333,6 +335,8 @@ fun MyReminderRoot(
     var homeRefreshKey by remember { mutableIntStateOf(0) }
     var showLogDialog by remember { mutableStateOf(false) }
     var showImportLogDialog by remember { mutableStateOf(false) }
+    var settingsCategory by remember { mutableStateOf("ALL") }
+    val settingsListState = rememberLazyListState()
 
     var editingReminderId by remember { mutableStateOf<Long?>(null) }
     var draftTitle by remember { mutableStateOf("") }
@@ -1755,12 +1759,33 @@ fun MyReminderRoot(
                             Text("Done", color = AccentBlue, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         }
                     }
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                    item {
+                        listOf(
+                            "ALL" to "All",
+                            "ALERTS" to "Alerts & Watch",
+                            "AI" to "AI & Logs",
+                            "DATA" to "Backup & Cleanup"
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = settingsCategory == key,
+                                onClick = { settingsCategory = key },
+                                label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                            )
+                        }
+                    }
+                    LazyColumn(
+                        state = settingsListState,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
                         SettingsCard("Quick add") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1793,7 +1818,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    item {
+                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
                         SettingsCard("Alert style") {
                             Text("Alerts", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -1980,7 +2005,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    item {
+                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
                         SettingsCard("Do Not Disturb") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2029,7 +2054,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    item {
+                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
                         SettingsCard("Galaxy Watch") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2130,7 +2155,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    item {
+                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
                         SettingsCard("Heads-up alert") {
                             Text(
                                 "Extra early alerts before a reminder is due, so you are not alerted only at the due time. You can have several (for example 1 day before and 30 minutes before). This is the default for every reminder; change it for a single reminder in its own screen. The normal alert still comes at the due time.",
@@ -2168,7 +2193,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    item {
+                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
                         SettingsCard("Snooze and repeat") {
                             Text("Snooze time", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -2210,7 +2235,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    item {
+                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
                         SettingsCard("Swiping") {
                             Text("Swipe left to delete", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
                             Spacer(modifier = Modifier.height(4.dp))
@@ -2231,7 +2256,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    item {
+                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
                         SettingsCard("Appearance") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2270,7 +2295,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    item {
+                    if (settingsCategory == "ALL" || settingsCategory == "DATA") item {
                         SettingsCard("Cleanup") {
                             Text("Auto-Delete Completed Reminders", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -2357,7 +2382,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    item {
+                    if (settingsCategory == "ALL" || settingsCategory == "AI") item {
                         SettingsCard("AI screenshot import (Google Gemini)") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2495,6 +2520,23 @@ fun MyReminderRoot(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("View reminder log", color = AccentBlue)
+                            }
+                        }
+                    }
+
+                    if (settingsCategory == "ALL" || settingsCategory == "AI") item {
+                        SettingsCard("Import log") {
+                            Text(
+                                "Diagnostics from the latest screenshot import (Gemini batches, OCR lines, fallback reason, and parsed items).",
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { showImportLogDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("View import log", color = AccentBlue)
                             }
                         }
                     }
