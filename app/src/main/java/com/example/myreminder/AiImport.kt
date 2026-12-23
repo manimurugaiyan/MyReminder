@@ -89,7 +89,7 @@ Rules:
                 val mergedCandidates = mutableListOf<ImportCandidate>()
                 val seenKeys = mutableSetOf<String>()
                 var lastError: String? = null
-                val batchSize = 2
+                val batchSize = 1
                 var offset = 0
                 while (offset < allTiles.size) {
                     val batch = allTiles.subList(offset, min(allTiles.size, offset + batchSize))
@@ -125,7 +125,16 @@ Rules:
                         .toString()
 
                     ImportDebugLog.append(context, "AI_BATCH", "offset=$offset size=${batch.size} totalTiles=${allTiles.size}")
-                    val (code, response) = post(key, model(context), body)
+                    var attempt = 0
+                    var (code, response) = post(key, model(context), body)
+                    while ((code == 503 || code == 429) && attempt < 2) {
+                        attempt++
+                        ImportDebugLog.append(context, "AI_RETRY", "offset=$offset attempt=$attempt after=$code")
+                        try { Thread.sleep(1500L * attempt) } catch (_: Exception) {}
+                        val next = post(key, model(context), body)
+                        code = next.first
+                        response = next.second
+                    }
                     ImportDebugLog.append(context, "AI_HTTP", "offset=$offset code=$code bytes=${response.length}")
                     if (code !in 200..299) {
                         val message = runCatching {
@@ -182,7 +191,7 @@ Rules:
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 20_000
-            conn.readTimeout = 120_000
+            conn.readTimeout = 60_000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("x-goog-api-key", apiKey)

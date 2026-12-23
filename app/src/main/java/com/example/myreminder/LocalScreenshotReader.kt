@@ -269,7 +269,7 @@ object LocalScreenshotReader {
             }
 
             if (s.isNotEmpty()) {
-                val parts = s.split(Regex("""(?i)(?<=(?:am|pm))[n\s]+(?=[A-Z])|\s+[○◯〇]\s+"""))
+                val parts = s.split(Regex("""(?i)(?<=\b\d{1,2}:\d{2}\s*(?:am|pm)[n]?)[\s]+(?=[A-Z])|\s+[○◯〇]\s+""")).map { it.trim() }.filter { it.isNotEmpty() }
                     .map { it.trim() }.filter { it.isNotEmpty() }
                 out.addAll(parts)
             }
@@ -355,10 +355,11 @@ object LocalScreenshotReader {
             .mapNotNull { d ->
                 val rawTitle = cleanTitle(d.titleParts.joinToString(" "))
                 // Safety net: strip any leading repeat clause that still slipped into the title
-                val title = rawTitle.replace(
-                    Regex("""(?i)^every\s+(?:\d+\s+)?(?:day|week|month|year)s?(?:\s+on\s+[^A-Z]+)?\s*"""),
-                    ""
-                ).trim()
+                val title = rawTitle
+                    .replace(Regex("""(?i)^(?:every\s+(?:\d+\s+)?(?:day|week|month|year)s?(?:\s+on\s+[^A-Z]+)?|on\s+(?:the\s+(?:\d+|last)(?:st|nd|rd|th)?\s+(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)[a-z]*\s*(?:of\s+[A-Za-z]+)?|(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)[a-z]*\.?\s*(?:,\s*(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)[a-z]*\.?\s*)*\.{0,3}))\s*"""), "")
+                    .replace(Regex("""(?i)\b\d{1,2}:\d{2}\s*[ap]m[n]?\b"""), "")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
                 if (title.length < 2 && d.dateLine == null && d.repeatLine == null) return@mapNotNull null
                 val finalTitle = if (title.length >= 2) title else (d.dateLine ?: return@mapNotNull null)
                 val trigger = d.dateLine?.let { triggerFor(it, nowMillis) }
