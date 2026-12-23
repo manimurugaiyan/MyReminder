@@ -10,10 +10,12 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.Button
+import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.google.android.gms.wearable.Wearable
 
@@ -53,22 +55,48 @@ class WatchAlertActivity : Activity() {
         alertId = intent.getStringExtra(WearAlertProtocol.KEY_ALERT_ID)
         val title = intent.getStringExtra(WearAlertProtocol.KEY_TITLE) ?: "Reminder"
 
-        val root = LinearLayout(this).apply {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).toInt()
+
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(22), dp(18), dp(20))
+        }
+
+        val badge = TextView(this).apply {
+            text = "REMIND"
+            textSize = 10f
+            letterSpacing = 0.14f
+            setTextColor(Color.parseColor("#93C5FD"))
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#0B0F17"))
-            setPadding(36, 36, 36, 36)
+            setPadding(0, 0, 0, dp(4))
         }
 
         val titleView = TextView(this).apply {
             text = title
-            textSize = 18f
+            textSize = 17f
             setTextColor(Color.parseColor("#F8FAFC"))
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 24)
+            setPadding(dp(6), 0, dp(6), dp(14))
         }
 
-        val snoozeBtn = makeActionButton("Snooze", "#1E293B", "#E2E8F0").apply {
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val snoozeBtn = makeActionIconButton(
+            contentDesc = "Snooze",
+            bgHex = "#1D4ED8",
+            tintHex = "#EFF6FF",
+            sizePx = dp(46),
+            glyph = "Z"
+        ).apply {
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_SNOOZE)
                 stopAlertService()
@@ -76,7 +104,13 @@ class WatchAlertActivity : Activity() {
             }
         }
 
-        val completeBtn = makeActionButton("Complete", "#14532D", "#DCFCE7").apply {
+        val completeBtn = makeActionIconButton(
+            contentDesc = "Complete",
+            bgHex = "#15803D",
+            tintHex = "#DCFCE7",
+            sizePx = dp(46),
+            glyph = "✓"
+        ).apply {
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_DISMISS)
                 stopAlertService()
@@ -84,7 +118,13 @@ class WatchAlertActivity : Activity() {
             }
         }
 
-        val dismissBtn = makeActionButton("Dismiss", "#7F1D1D", "#FEE2E2").apply {
+        val dismissBtn = makeActionIconButton(
+            contentDesc = "Dismiss",
+            bgHex = "#BE123C",
+            tintHex = "#FFE4E6",
+            sizePx = dp(46),
+            glyph = "✕"
+        ).apply {
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_DISMISS)
                 stopAlertService()
@@ -92,11 +132,30 @@ class WatchAlertActivity : Activity() {
             }
         }
 
-        root.addView(titleView)
-        root.addView(snoozeBtn)
-        root.addView(completeBtn)
-        root.addView(dismissBtn)
-        setContentView(root)
+        val spacing = dp(12)
+        actionsRow.addView(snoozeBtn)
+        actionsRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(spacing, 1) })
+        actionsRow.addView(completeBtn)
+        actionsRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(spacing, 1) })
+        actionsRow.addView(dismissBtn)
+
+        content.addView(badge)
+        content.addView(titleView)
+        content.addView(actionsRow)
+
+        val scrollView = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = true
+            setBackgroundColor(Color.parseColor("#0B0F17"))
+            addView(
+                content,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        setContentView(scrollView)
 
         val filter = IntentFilter(ACTION_CLOSE_ALERT)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -131,24 +190,34 @@ class WatchAlertActivity : Activity() {
         }
     }
 
-    private fun makeActionButton(label: String, bgHex: String, textHex: String): Button {
+    private fun makeActionIconButton(
+        contentDesc: String,
+        bgHex: String,
+        tintHex: String,
+        sizePx: Int,
+        glyph: String
+    ): ImageButton {
         val bg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 36f
+            shape = GradientDrawable.OVAL
             setColor(Color.parseColor(bgHex))
         }
-        return Button(this).apply {
-            text = label
-            textSize = 14f
-            isAllCaps = false
-            setTextColor(Color.parseColor(textHex))
+        val glyphBitmap = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(glyphBitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor(tintHex)
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = sizePx * 0.44f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val yOffset = sizePx / 2f - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(glyph, sizePx / 2f, yOffset, paint)
+
+        return ImageButton(this).apply {
+            contentDescription = contentDesc
             background = bg
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = 10
-            }
+            setImageBitmap(glyphBitmap)
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
         }
     }
 
