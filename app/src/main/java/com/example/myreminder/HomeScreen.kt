@@ -150,8 +150,46 @@ private fun groupReminders(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
 @Composable
-fun SnoozedUntilBadge(reminderId: Long) {
+fun SnoozedUntilBadge(reminderId: Long, onCancelSnooze: (() -> Unit)? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var tick by remember(reminderId) { mutableIntStateOf(0) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, reminderId) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                tick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(context, reminderId) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                if (intent?.action == AlarmScheduler.ACTION_SNOOZE_STATE_CHANGED) {
+                    tick++
+                }
+            }
+        }
+        val filter = android.content.IntentFilter(AlarmScheduler.ACTION_SNOOZE_STATE_CHANGED)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            context.applicationContext.registerReceiver(receiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            context.applicationContext.registerReceiver(receiver, filter)
+        }
+        onDispose {
+            runCatching { context.applicationContext.unregisterReceiver(receiver) }
+        }
+    }
+    LaunchedEffect(reminderId, tick) {
+        val until = AlarmScheduler.getSnoozedUntil(context, reminderId) ?: return@LaunchedEffect
+        val delayMs = (until - System.currentTimeMillis()).coerceAtLeast(250L)
+        kotlinx.coroutines.delay(delayMs)
+        tick++
+    }
+    @Suppress("UNUSED_EXPRESSION")
+    tick
     val snoozedUntil = AlarmScheduler.getSnoozedUntil(context, reminderId) ?: return
     val timeText = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
         .format(java.util.Date(snoozedUntil))
@@ -159,12 +197,25 @@ fun SnoozedUntilBadge(reminderId: Long) {
         color = androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
     ) {
-        androidx.compose.material3.Text(
-            text = "Snoozed until $timeText",
-            modifier = androidx.compose.ui.Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-            color = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            androidx.compose.material3.Text(
+                text = "Snoozed until $timeText",
+                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            if (onCancelSnooze != null) {
+                Spacer(modifier = Modifier.width(4.dp))
+                androidx.compose.material3.Text(
+                    text = "×",
+                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.clickable { onCancelSnooze() }
+                )
+            }
+        }
     }
 }
 
@@ -1446,6 +1497,18 @@ fun ReminderCard(
                         fontWeight = FontWeight.Medium,
                         color = if (isPast) PastTimeOrange else AccentBlue
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val cardCtx = androidx.compose.ui.platform.LocalContext.current
+                    var cardSnoozeTick by remember(reminder.id) { mutableIntStateOf(0) }
+                    key(cardSnoozeTick) {
+                        SnoozedUntilBadge(
+                            reminderId = reminder.id,
+                            onCancelSnooze = {
+                                AlarmScheduler.cancelSnooze(cardCtx, reminder.id)
+                                cardSnoozeTick++
+                            }
+                        )
+                    }
                 } else if (!reminder.isCompleted) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(

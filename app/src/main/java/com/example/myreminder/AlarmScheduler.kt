@@ -539,6 +539,7 @@ object AlarmScheduler {
         "${base}_${AlertPreferences.getChannelSignature(context)}"
 
     const val ACTION_FIRE_REMINDER = "com.example.myreminder.ACTION_FIRE_REMINDER"
+    const val ACTION_SNOOZE_STATE_CHANGED = "com.example.myreminder.ACTION_SNOOZE_STATE_CHANGED"
     const val ACTION_SNOOZE = "com.example.myreminder.ACTION_SNOOZE"
     const val ACTION_DISMISS = "com.example.myreminder.ACTION_DISMISS"
     const val ACTION_WATCH_PULSE = "com.example.myreminder.ACTION_WATCH_PULSE"
@@ -889,7 +890,23 @@ object AlarmScheduler {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(reminderId.toInt() + SNOOZE_STATUS_ID_OFFSET)
         clearSnoozedUntil(context, reminderId)
+    
+
+    fun cancelSnooze(context: Context, reminderId: Long) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pending = buildTriggerPendingIntent(context, reminderId, ACTION_FIRE_REMINDER)
+        try {
+            alarmManager.cancel(pending)
+        } catch (_: Exception) {
+        }
+        cancelSnoozedNotification(context, reminderId)
+        stopAlertEffects(context, reminderId)
+        ReminderWidgetProvider.notifyAllWidgets(context)
+        runCatching {
+            context.sendBroadcast(Intent(ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+        }
     }
+}
 
     /** Snoozes for [minutes], or for the user's configured snooze time when [minutes] is 0 or less. */
     fun snoozeReminder(context: Context, reminderId: Long, minutes: Int = 0) {
@@ -907,6 +924,9 @@ object AlarmScheduler {
         }
         showSnoozedNotification(context, reminderId, triggerAt)
         ReminderWidgetProvider.notifyAllWidgets(context)
+        runCatching {
+            context.sendBroadcast(Intent(ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+        }
     }
 
     fun cancelReminder(context: Context, reminderId: Long) {
@@ -1006,6 +1026,9 @@ object AlarmScheduler {
             stopAlertEffects(context, reminderId)
         }
         ReminderWidgetProvider.notifyAllWidgets(context)
+        runCatching {
+            context.sendBroadcast(Intent(ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+        }
     }
 
     private fun buildTriggerPendingIntent(context: Context, reminderId: Long, action: String): PendingIntent {
@@ -1765,6 +1788,9 @@ class AlarmReceiver : BroadcastReceiver() {
                     AlarmScheduler.scheduleReminder(context, updated)
                 }
                 ReminderWidgetProvider.notifyAllWidgets(context)
+        runCatching {
+            context.sendBroadcast(Intent(ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+        }
             } finally {
                 pendingResult.finish()
             }
@@ -1791,6 +1817,9 @@ class BootReceiver : BroadcastReceiver() {
                     }
                 }
                 ReminderWidgetProvider.notifyAllWidgets(context)
+        runCatching {
+            context.sendBroadcast(Intent(ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+        }
             } finally {
                 pendingResult.finish()
             }
