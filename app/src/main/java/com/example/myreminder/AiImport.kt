@@ -170,7 +170,9 @@ Rules:
                         val parsedBatch = parseReminders(text, nowMillis)
                         ImportDebugLog.append(context, "AI_PARSE", "offset=$offset parsed=${parsedBatch.size}")
                         for (c in parsedBatch) {
-                            val key = c.title.lowercase(Locale.US) + "|" + (c.triggerTimeMillis ?: 0L)
+                            val normTitle = c.title.lowercase(Locale.US).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                        val r = c.repeatRule
+                        val key = "$normTitle|${c.triggerTimeMillis ?: 0L}|${r.unit}|${r.interval}|${r.weekDays}|${r.monthlyMode}|${r.specificMonthDates}"
                             if (seenKeys.add(key)) mergedCandidates.add(c)
                         }
                     }
@@ -378,23 +380,63 @@ Rules:
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val rawTitle = nullableString(o, "title") ?: continue
-            val title = cleanListTitle(rawTitle) ?: continue
+            val cleaned = cleanListTitle(rawTitle) ?: continue
             val date = nullableString(o, "date")?.takeIf { Regex("""\d{4}-\d{1,2}-\d{1,2}""").matches(it) }
             val time = nullableString(o, "time")?.takeIf { Regex("""\d{1,2}:\d{2}""").matches(it) }
-            val trigger = triggerMillis(date, time, nowMillis)
+            val trigger = anchorYearIfStale(triggerMillis(date, time, nowMillis), nowMillis)
             val repeat = o.optJSONObject("repeat")?.let { toRepeat(it, trigger) } ?: RepeatRule()
-            val key = title.lowercase(Locale.US) + "|" + (trigger ?: 0L)
-            if (!seen.add(key)) continue
-            out.add(
-                ImportCandidate(
-                    title = title,
-                    triggerTimeMillis = trigger,
-                    repeatRule = repeat,
-                    placeName = nullableString(o, "place"),
-                    notes = listOfNotNull(nullableString(o, "notes"))
+            val subTitles = cleaned.split(MERGED_CARD_SPLIT).map { sanitizeTitle(it) }.filter { it.length >= 2 }
+            val itemsToAdd = if (subTitles.size > 1) {
+                subTitles.mapIndexed { idx, st ->
+                    Triple(st, if (idx == 0) trigger else null, if (idx == 0) repeat else RepeatRule())
+                }
+            } else {
+                listOf(Triple(sanitizeTitle(cleaned).ifEmpty { cleaned }, trigger, repeat))
+            }
+            for ((title, trig, rep) in itemsToAdd) {
+                val normTitle = title.lowercase(Locale.US).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                val key = "$normTitle|${trig ?: 0L}|${rep.unit}|${rep.interval}|${rep.weekDays}|${rep.monthlyMode}|${rep.specificMonthDates}"
+                if (!seen.add(key)) continue
+                out.add(
+                    ImportCandidate(
+                        title = title,
+                        triggerTimeMillis = trig,
+                        repeatRule = rep,
+                        placeName = nullableString(o, "place"),
+                        notes = listOfNotNull(nullableString(o, "notes"))
+                    )
                 )
-            )
+            }
         }
         return out
+    }
+
+    private val LEAKED_REPEAT_PREFIX = Regex(
+        """(?i)^(?:every\s+(?:\d+\s+)?(?:day|week|month|year)s?(?:\s+on\s+[^A-Z0-9]+)?|on\s+(?:the\s+(?:\d+|last)(?:st|nd|rd|th)?\s+(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)[a-z]*\s*(?:of\s+[A-Za-z]+)?|(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)[a-z]*\.?\s*(?:,\s*(?:sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)[a-z]*\.?\s*)*\.{0,3}))\s*"""
+    )
+    private val MERGED_CARD_SPLIT = Regex(
+        """(?i)\b\d{1,2}:\d{2}\s*[ap]m[n]?\s+(?=[A-Z])"""
+    )
+
+    private fun sanitizeTitle(raw: String): String {
+        val noRepeat = raw.replace(LEAKED_REPEAT_PREFIX, "").trim()
+        val split = noRepeat.split(MERGED_CARD_SPLIT).firstOrNull()?.trim() ?: noRepeat
+        return split.replace(Regex("""\s+"""), " ").trim().trim('-', '|', ':', ',', '.').trim()
+    }
+
+    private fun anchorYearIfStale(triggerMillis: Long?, nowMillis: Long): Long? {
+        if (triggerMillis == null) return null
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = triggerMillis }
+        val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val year = cal.get(java.util.Calendar.YEAR)
+        val nowYear = nowCal.get(java.util.Calendar.YEAR)
+        if (year < nowYear - 1) {
+            cal.set(java.util.Calendar.YEAR, nowYear)
+            if (cal.timeInMillis < nowMillis - 30L * 86_400_000L) {
+                cal.add(java.util.Calendar.YEAR, 1)
+            }
+            return cal.timeInMillis
+        }
+        return triggerMillis
     }
 }

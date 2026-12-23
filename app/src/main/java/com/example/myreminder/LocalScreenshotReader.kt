@@ -118,9 +118,9 @@ object LocalScreenshotReader {
     private fun triggerFor(line: String, nowMillis: Long): Long? {
         val fixed = fixOcrDigits(line)
         val trigger = SmartParser.parse(fixed, nowMillis).triggerMillis ?: return null
-        if (Regex("""(19|20)\d{2}""").containsMatchIn(fixed)) return trigger
+        if (Regex("""(19|20)\d{2}""").containsMatchIn(fixed)) return anchorYear(trigger, nowMillis)
         val hasMonthDay = Regex("""(?i)(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}""").containsMatchIn(fixed)
-        if (!hasMonthDay) return trigger
+        if (!hasMonthDay) return anchorYear(trigger, nowMillis)
         val weekday = DAY_WORDS.find(fixed)?.groupValues?.get(1)?.let { dayIndex(it) } ?: 0
         val nowYear = Calendar.getInstance().apply { timeInMillis = nowMillis }.get(Calendar.YEAR)
         val cal = Calendar.getInstance().apply { timeInMillis = trigger }
@@ -129,7 +129,7 @@ object LocalScreenshotReader {
                 cal.set(Calendar.YEAR, y)
                 if (cal.get(Calendar.DAY_OF_WEEK) == weekday) return cal.timeInMillis
             }
-            return trigger
+            return anchorYear(trigger, nowMillis)
         }
         cal.timeInMillis = trigger
         cal.add(Calendar.YEAR, -1)
@@ -370,5 +370,19 @@ object LocalScreenshotReader {
                     repeatRule = repeat
                 )
             }
+    }
+
+    private fun anchorYear(triggerMillis: Long?, nowMillis: Long): Long? {
+        if (triggerMillis == null) return null
+        val cal = Calendar.getInstance().apply { timeInMillis = triggerMillis }
+        val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val y = cal.get(Calendar.YEAR)
+        val ny = nowCal.get(Calendar.YEAR)
+        if (y < ny - 1) {
+            cal.set(Calendar.YEAR, ny)
+            if (cal.timeInMillis < nowMillis - 30L * 86_400_000L) cal.add(Calendar.YEAR, 1)
+            return cal.timeInMillis
+        }
+        return triggerMillis
     }
 }
