@@ -2442,7 +2442,7 @@ fun MyReminderRoot(
                                                 color = TextPrimary,
                                                 fontSize = 12.sp,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                             )
                                         }
                                         DropdownMenu(
