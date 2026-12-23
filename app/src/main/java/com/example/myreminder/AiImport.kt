@@ -76,76 +76,97 @@ Rules:
                 val key = apiKey(context)
                 if (key.isBlank()) return@withContext AiResult(emptyList(), "no API key is set")
 
-                val parts = JSONArray()
-                var imageCount = 0
+                val today = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US).format(Date(nowMillis))
+                val allTiles = mutableListOf<Pair<String, String>>()
                 for ((index, uri) in uris.withIndex()) {
                     val pieces = prepareImages(context, uri)
                     for ((p, base64) in pieces.withIndex()) {
-                        if (imageCount >= 200) break
-                        parts.put(JSONObject().put("text", "Screenshot ${index + 1}, part ${p + 1} of ${pieces.size}:"))
+                        allTiles.add("Screenshot ${index + 1}, part ${p + 1} of ${pieces.size}:" to base64)
+                    }
+                }
+                if (allTiles.isEmpty()) return@withContext AiResult(emptyList(), "the image could not be read")
+
+                val mergedCandidates = mutableListOf<ImportCandidate>()
+                val seenKeys = mutableSetOf<String>()
+                var lastError: String? = null
+                val batchSize = 6
+                var offset = 0
+                while (offset < allTiles.size) {
+                    val batch = allTiles.subList(offset, min(allTiles.size, offset + batchSize))
+                    val parts = JSONArray()
+                    for ((label, base64) in batch) {
+                        parts.put(JSONObject().put("text", label))
                         parts.put(
                             JSONObject().put(
                                 "inline_data",
                                 JSONObject().put("mime_type", "image/jpeg").put("data", base64)
                             )
                         )
-                        imageCount++
                     }
-                }
-                if (imageCount == 0) return@withContext AiResult(emptyList(), "the image could not be read")
+                    parts.put(
+                        JSONObject().put(
+                            "text",
+                            "Today is $today. Time zone: ${TimeZone.getDefault().id}. Assume the screenshot was taken today. Return the JSON now."
+                        )
+                    )
+                    val body = JSONObject()
+                        .put(
+                            "systemInstruction",
+                            JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT)))
+                        )
+                        .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                        .put(
+                            "generationConfig",
+                            JSONObject()
+                                .put("temperature", 0.1)
+                                .put("maxOutputTokens", 8192)
+                                .put("responseMimeType", "application/json")
+                        )
+                        .toString()
 
-                val today = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US).format(Date(nowMillis))
-                parts.put(
-                    JSONObject().put(
-                        "text",
-                        "Today is $today. Time zone: ${TimeZone.getDefault().id}. Assume the screenshot was taken today. Return the JSON now."
-                    )
-                )
-                val body = JSONObject()
-                    .put(
-                        "systemInstruction",
-                        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT)))
-                    )
-                    .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-                    .put(
-                        "generationConfig",
-                        JSONObject()
-                            .put("temperature", 0.1)
-                            .put("maxOutputTokens", 8192)
-                            .put("responseMimeType", "application/json")
-                    )
-                    .toString()
-
-                val (code, response) = post(key, model(context), body)
-                if (code !in 200..299) {
-                    val message = runCatching {
-                        JSONObject(response).optJSONObject("error")?.optString("message")
-                    }.getOrNull()
-                    val hint = when (code) {
-                        400 -> " (check the API key)"
-                        403 -> " (the key is not allowed to use this model)"
-                        404 -> " (this model name is not available; pick another in Settings)"
-                        429 -> " (free limit reached; wait a minute or try again tomorrow)"
-                        else -> ""
+                    val (code, response) = post(key, model(context), body)
+                    if (code !in 200..299) {
+                        val message = runCatching {
+                            JSONObject(response).optJSONObject("error")?.optString("message")
+                        }.getOrNull()
+                        val hint = when (code) {
+                            400 -> " (check the API key)"
+                            403 -> " (the key is not allowed to use this model)"
+                            404 -> " (this model name is not available; pick another in Settings)"
+                            429 -> " (free limit reached; wait a minute or try again tomorrow)"
+                            else -> ""
+                        }
+                        lastError = "HTTP $code$hint${if (message.isNullOrBlank()) "" else ": " + message.take(160)}"
+                        offset += batchSize
+                        continue
                     }
-                    return@withContext AiResult(
-                        emptyList(),
-                        "HTTP $code$hint${if (message.isNullOrBlank()) "" else ": " + message.take(160)}"
-                    )
+                    val root = JSONObject(response)
+                    val blockReason = root.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+                    if (blockReason.isNotEmpty()) {
+                        lastError = "blocked by Google: $blockReason"
+                        offset += batchSize
+                        continue
+                    }
+                    var text = ""
+                    val candidates = root.optJSONArray("candidates") ?: JSONArray()
+                    val first = candidates.optJSONObject(0)
+                    val answerParts = first?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+                    for (i in 0 until answerParts.length()) {
+                        val part = answerParts.optJSONObject(i) ?: continue
+                        if (!part.optBoolean("thought", false)) text += part.optString("text")
+                    }
+                    if (text.isNotBlank()) {
+                        for (c in parseReminders(text, nowMillis)) {
+                            val key = c.title.lowercase(Locale.US) + "|" + (c.triggerTimeMillis ?: 0L)
+                            if (seenKeys.add(key)) mergedCandidates.add(c)
+                        }
+                    }
+                    offset += batchSize
                 }
-                val root = JSONObject(response)
-                val blockReason = root.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
-                if (blockReason.isNotEmpty()) return@withContext AiResult(emptyList(), "blocked by Google: $blockReason")
-                var text = ""
-                val candidates = root.optJSONArray("candidates") ?: JSONArray()
-                val first = candidates.optJSONObject(0)
-                val answerParts = first?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
-                for (i in 0 until answerParts.length()) {
-                    val part = answerParts.optJSONObject(i) ?: continue
-                    if (!part.optBoolean("thought", false)) text += part.optString("text")
+                if (mergedCandidates.isEmpty() && lastError != null) {
+                    return@withContext AiResult(emptyList(), lastError)
                 }
-                if (text.isBlank()) return@withContext AiResult(emptyList(), "the AI returned no answer")
-                AiResult(parseReminders(text, nowMillis), null)
+                AiResult(mergedCandidates, null)
             } catch (e: Exception) {
                 AiResult(emptyList(), e.localizedMessage ?: e.javaClass.simpleName)
             }
