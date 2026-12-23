@@ -860,6 +860,18 @@ fun DetailScreen(
                                 }
                             )
                         }
+                        val snoozeUntilDetail = AlarmScheduler.getSnoozedUntil(detailCtx, reminder.id)
+                        if (snoozeUntilDetail != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    AlarmScheduler.cancelSnooze(detailCtx, reminder.id)
+                                    snoozeRefresh++
+                                },
+                                modifier = Modifier.padding(start = 4.dp)
+                            ) {
+                                Text("Cancel snooze", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                         if (reminder.isStarred) {
                             Icon(
                                 imageVector = Icons.Default.Star,

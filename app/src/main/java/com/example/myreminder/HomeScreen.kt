@@ -206,13 +206,24 @@ fun SnoozedUntilBadge(reminderId: Long, onCancelSnooze: (() -> Unit)? = null) {
                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer
             )
-            if (onCancelSnooze != null) {
-                Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            androidx.compose.material3.Surface(
+                color = androidx.compose.material3.MaterialTheme.colorScheme.errorContainer,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+                modifier = Modifier.clickable {
+                    if (onCancelSnooze != null) {
+                        onCancelSnooze()
+                    } else {
+                        AlarmScheduler.cancelSnooze(context, reminderId)
+                        tick++
+                    }
+                }
+            ) {
                 androidx.compose.material3.Text(
-                    text = "×",
+                    text = "Cancel snooze",
                     style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.clickable { onCancelSnooze() }
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                 )
             }
         }
