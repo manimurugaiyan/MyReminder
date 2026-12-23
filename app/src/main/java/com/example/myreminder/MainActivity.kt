@@ -1603,30 +1603,9 @@ fun MyReminderRoot(
                         }
                     },
                     onShare = {
-                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, reminder.title)
-                            putExtra(Intent.EXTRA_TEXT, buildString {
-                                append(reminder.title)
-                                reminder.triggerTimeMillis?.let {
-                                    val fmt = SimpleDateFormat("EEE, MMM d, h:mm a", Locale.getDefault())
-                                    append(" - ${fmt.format(Date(it))}")
-                                }
-                            })
-                        }
-                        context.startActivity(Intent.createChooser(shareIntent, "Share reminder"))
+                        shareReminder(context, reminder, category?.name, converters)
                     }
                 )
-                    androidx.compose.material3.FloatingActionButton(
-                        onClick = { shareReminder(context, reminder, category?.name, converters) },
-                        containerColor = AccentBlue,
-                        contentColor = CardWhite,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 20.dp, bottom = 92.dp)
-                    ) {
-                        Text("Share", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp))
-                    }
                 }
             }
         }
