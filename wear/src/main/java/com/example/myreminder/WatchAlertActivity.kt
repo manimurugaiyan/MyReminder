@@ -5,9 +5,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -15,6 +18,9 @@ import android.widget.TextView
 import com.google.android.gms.wearable.Wearable
 
 class WatchAlertActivity : Activity() {
+    private var alertId: String? = null
+    private var actionHandled = false
+
     private val closeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_CLOSE_ALERT) {
@@ -32,48 +38,59 @@ class WatchAlertActivity : Activity() {
             @Suppress("DEPRECATION")
             window.addFlags(
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
+        window.decorView.setBackgroundColor(Color.parseColor("#0B0F17"))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val alertId = intent.getStringExtra(WearAlertProtocol.KEY_ALERT_ID)
+        alertId = intent.getStringExtra(WearAlertProtocol.KEY_ALERT_ID)
         val title = intent.getStringExtra(WearAlertProtocol.KEY_TITLE) ?: "Reminder"
 
-        val layout = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(24, 24, 24, 24)
+            setBackgroundColor(Color.parseColor("#0B0F17"))
+            setPadding(36, 36, 36, 36)
         }
+
         val titleView = TextView(this).apply {
             text = title
             textSize = 18f
+            setTextColor(Color.parseColor("#F8FAFC"))
             gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 24)
         }
-        val dismissBtn = Button(this).apply {
-            text = "Dismiss"
+
+        val snoozeBtn = makeActionButton("Snooze 10m", "#1E293B", "#E2E8F0").apply {
             setOnClickListener {
-                alertId?.let { id ->
-                    Wearable.getNodeClient(this@WatchAlertActivity).connectedNodes
-                        .addOnSuccessListener { nodes ->
-                            val bytes = id.toByteArray(Charsets.UTF_8)
-                            nodes.forEach { node ->
-                                Wearable.getMessageClient(this@WatchAlertActivity)
-                                    .sendMessage(node.id, WearAlertProtocol.PATH_ALERT_DISMISS, bytes)
-                            }
-                        }
-                }
-                startService(
-                    Intent(this@WatchAlertActivity, WatchContinuousAlertService::class.java)
-                        .setAction(WatchContinuousAlertService.ACTION_STOP)
-                )
+                sendWearMessage(WearAlertProtocol.PATH_ALERT_SNOOZE)
+                stopAlertService()
                 finish()
             }
         }
-        layout.addView(titleView)
-        layout.addView(dismissBtn)
-        setContentView(layout)
+
+        val completeBtn = makeActionButton("Complete", "#14532D", "#DCFCE7").apply {
+            setOnClickListener {
+                sendWearMessage(WearAlertProtocol.PATH_ALERT_DISMISS)
+                stopAlertService()
+                finish()
+            }
+        }
+
+        val dismissBtn = makeActionButton("Dismiss", "#7F1D1D", "#FEE2E2").apply {
+            setOnClickListener {
+                sendWearMessage(WearAlertProtocol.PATH_ALERT_DISMISS)
+                stopAlertService()
+                finish()
+            }
+        }
+
+        root.addView(titleView)
+        root.addView(snoozeBtn)
+        root.addView(completeBtn)
+        root.addView(dismissBtn)
+        setContentView(root)
 
         val filter = IntentFilter(ACTION_CLOSE_ALERT)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -81,6 +98,56 @@ class WatchAlertActivity : Activity() {
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(closeReceiver, filter)
+        }
+    }
+
+    private fun makeActionButton(label: String, bgHex: String, textHex: String): Button {
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 36f
+            setColor(Color.parseColor(bgHex))
+        }
+        return Button(this).apply {
+            text = label
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(Color.parseColor(textHex))
+            background = bg
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 10
+            }
+        }
+    }
+
+    private fun sendWearMessage(path: String) {
+        actionHandled = true
+        val id = alertId ?: return
+        val bytes = id.toByteArray(Charsets.UTF_8)
+        Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener { nodes ->
+            nodes.forEach { node ->
+                Wearable.getMessageClient(this).sendMessage(node.id, path, bytes)
+            }
+        }
+    }
+
+    private fun stopAlertService() {
+        try {
+            startService(
+                Intent(this, WatchContinuousAlertService::class.java)
+                    .setAction(WatchContinuousAlertService.ACTION_STOP)
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onStop() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        super.onStop()
+        if (!isChangingConfigurations && !actionHandled) {
+            finish()
         }
     }
 
