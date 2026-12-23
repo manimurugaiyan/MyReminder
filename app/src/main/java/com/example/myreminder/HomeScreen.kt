@@ -1,5 +1,7 @@
 package com.example.myreminder
 
+const val FAVORITE_CATEGORY_ID = -100L
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -255,6 +257,7 @@ fun HomeScreen(
     onDeleteForever: (ReminderEntity) -> Unit,
     onEmptyRecycleBinClick: () -> Unit,
     onDeleteAllCompletedClick: () -> Unit = {},
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     onQuickSave: (String, Long) -> Unit,
     onExpandToFullEditor: (String, Boolean, Boolean, Boolean, String?, Long) -> Unit,
     onVoiceInputClick: () -> Unit = {},
@@ -281,7 +284,7 @@ fun HomeScreen(
                 .getOrDefault(ReminderGroupMode.DAY)
         )
     }
-    var quickCategoryId by remember { mutableStateOf(selectedCategoryId ?: 1L) }
+    var quickCategoryId by remember { mutableStateOf(if (selectedCategoryId == null || selectedCategoryId == FAVORITE_CATEGORY_ID) 1L else selectedCategoryId) }
     var showNewCategoryDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
     var categoryToEdit by remember { mutableStateOf<CategoryEntity?>(null) }
@@ -304,7 +307,7 @@ fun HomeScreen(
     }
 
     LaunchedEffect(selectedCategoryId) {
-        if (selectedCategoryId != null) {
+        if (selectedCategoryId != null && selectedCategoryId != FAVORITE_CATEGORY_ID) {
             quickCategoryId = selectedCategoryId
         }
     }
@@ -322,6 +325,7 @@ fun HomeScreen(
         showRecycle -> "Recycle"
         showCompleted -> "Completed"
         selectedCategoryId == null -> "All reminders"
+        selectedCategoryId == FAVORITE_CATEGORY_ID -> "Favorite"
         else -> categories.firstOrNull { it.id == selectedCategoryId }?.name ?: "My reminders"
     }
 
@@ -330,6 +334,7 @@ fun HomeScreen(
             showRecycle -> deletedReminders
             showCompleted -> completedReminders
             selectedCategoryId == null -> activeReminders
+            selectedCategoryId == FAVORITE_CATEGORY_ID -> activeReminders.filter { it.isStarred }
             else -> activeReminders.filter { it.categoryId == selectedCategoryId }
         }
         val filtered = if (searchQuery.isBlank()) base
@@ -780,6 +785,7 @@ fun HomeScreen(
         }
     ) { paddingValues ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
@@ -996,6 +1002,20 @@ fun HomeScreen(
                     count = totalActive,
                     onClick = {
                         onSelectCategory(null, false, false)
+                        showCategorySheet = false
+                    }
+                )
+
+                val favCount = activeReminders.count { it.isStarred }
+                CategoryRow(
+                    isSelected = !showCompleted && !showRecycle && selectedCategoryId == FAVORITE_CATEGORY_ID,
+                    iconTint = Color(0xFFFFB300),
+                    iconType = "STAR",
+                    name = "Favorite",
+                    isShared = false,
+                    count = favCount,
+                    onClick = {
+                        onSelectCategory(FAVORITE_CATEGORY_ID, false, false)
                         showCategorySheet = false
                     }
                 )

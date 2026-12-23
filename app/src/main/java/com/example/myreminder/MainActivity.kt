@@ -410,6 +410,7 @@ fun MyReminderRoot(
     var showImportLogDialog by remember { mutableStateOf(false) }
     var settingsCategory by remember { mutableStateOf("ALL") }
     val settingsListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     var editingReminderId by remember { mutableStateOf<Long?>(null) }
     var draftTitle by remember { mutableStateOf("") }
@@ -646,7 +647,7 @@ fun MyReminderRoot(
                 title = finalTitle,
                 triggerTimeMillis = finalTrigger,
                 repeatRuleJson = converters.repeatRuleToJson(finalRepeat),
-                categoryId = selectedCategoryId ?: 1L,
+                categoryId = if (selectedCategoryId == null || selectedCategoryId == FAVORITE_CATEGORY_ID) 1L else selectedCategoryId,
                 alertStrength = configuredStrength.name,
                 createdAtMillis = now,
                 lastModifiedMillis = now
@@ -1291,6 +1292,7 @@ fun MyReminderRoot(
                 deletedReminders = deletedReminders,
                 categories = categories,
                 selectedCategoryId = selectedCategoryId,
+                listState = homeListState,
                 showCompleted = showCompleted,
                 showRecycle = showRecycle,
                 converters = converters,
@@ -1720,7 +1722,7 @@ fun MyReminderRoot(
                                         placeName = item.placeName,
                                         checklistJson = if (item.notes.isEmpty()) "[]"
                                         else converters.checklistToJson(item.notes.map { ChecklistItem(text = it) }),
-                                        categoryId = selectedCategoryId ?: 1L,
+                                        categoryId = if (selectedCategoryId == null || selectedCategoryId == FAVORITE_CATEGORY_ID) 1L else selectedCategoryId,
                                         alertStrength = AlertPreferences.getDefaultAlertStrength(context).name,
                                         createdAtMillis = now,
                                         lastModifiedMillis = now

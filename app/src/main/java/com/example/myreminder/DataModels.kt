@@ -179,7 +179,7 @@ data class RepeatRule(
                 } else ""
             }
         }
-        return "This reminder will repeat ${everyText.lowercase(Locale.getDefault())}$detail$durationSuffix."
+        return "$everyText$detail$durationSuffix"
     }
 
     companion object {
