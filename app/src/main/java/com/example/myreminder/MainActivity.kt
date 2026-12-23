@@ -647,7 +647,7 @@ fun MyReminderRoot(
                 title = finalTitle,
                 triggerTimeMillis = finalTrigger,
                 repeatRuleJson = converters.repeatRuleToJson(finalRepeat),
-                categoryId = if (selectedCategoryId == null || selectedCategoryId == FAVORITE_CATEGORY_ID) 1L else selectedCategoryId,
+                categoryId = (selectedCategoryId?.takeIf { it > 0L } ?: 1L),
                 alertStrength = configuredStrength.name,
                 createdAtMillis = now,
                 lastModifiedMillis = now
@@ -1722,7 +1722,7 @@ fun MyReminderRoot(
                                         placeName = item.placeName,
                                         checklistJson = if (item.notes.isEmpty()) "[]"
                                         else converters.checklistToJson(item.notes.map { ChecklistItem(text = it) }),
-                                        categoryId = if (selectedCategoryId == null || selectedCategoryId == FAVORITE_CATEGORY_ID) 1L else selectedCategoryId,
+                                        categoryId = (selectedCategoryId?.takeIf { it > 0L } ?: 1L),
                                         alertStrength = AlertPreferences.getDefaultAlertStrength(context).name,
                                         createdAtMillis = now,
                                         lastModifiedMillis = now
