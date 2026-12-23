@@ -1,6 +1,5 @@
 package com.example.myreminder
 
-const val FAVORITE_CATEGORY_ID = -100L
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.*
+
+const val FAVORITE_CATEGORY_ID = -100L
 
 enum class ReminderSortMode(val label: String) {
     NEXT_REMINDER("Next reminder time"),
