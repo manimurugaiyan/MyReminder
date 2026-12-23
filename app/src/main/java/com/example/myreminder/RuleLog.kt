@@ -168,12 +168,11 @@ object RuleLog {
     }
 
     fun exportJsonArray(context: Context): JSONArray {
-        val file = file(context)
-        if (!file.exists()) return JSONArray()
-        return runCatching {
-            val obj = JSONObject(file.readText(Charsets.UTF_8))
-            obj.optJSONArray("entries") ?: JSONArray()
-        }.getOrElse { JSONArray() }
+        synchronized(lock) {
+            val f = file(context)
+            if (!f.exists()) return JSONArray()
+            return runCatching { JSONArray(f.readText()) }.getOrElse { JSONArray() }
+        }
     }
 
     fun importJsonArray(context: Context, arr: JSONArray?) {
@@ -184,14 +183,14 @@ object RuleLog {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val entry = Entry(
-                    timeMillis = o.optLong("timeMillis", 0L),
-                    ruleName = o.optString("ruleName", ""),
-                    packageName = o.optString("packageName", ""),
-                    notificationTitle = o.optString("notificationTitle", ""),
+                    timeMillis = o.optLong("t", o.optLong("timeMillis", 0L)),
+                    ruleName = o.optString("rule", o.optString("ruleName", "")),
+                    packageName = o.optString("pkg", o.optString("packageName", "")),
+                    notificationTitle = o.optString("title", o.optString("notificationTitle", "")),
                     result = o.optString("result", ""),
                     detail = o.optString("detail", ""),
-                    reminderId = o.optLong("reminderId", 0L),
-                    sourceInfo = o.optString("sourceInfo", "")
+                    reminderId = o.optLong("rid", o.optLong("reminderId", 0L)),
+                    sourceInfo = o.optString("src", o.optString("sourceInfo", ""))
                 )
                 val key = "${entry.timeMillis}|${entry.ruleName}|${entry.packageName}|${entry.notificationTitle}|${entry.result}"
                 if (seen.add(key)) {

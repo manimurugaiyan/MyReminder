@@ -908,47 +908,8 @@ fun MyReminderRoot(
         if (uri != null) {
             scope.launch {
                 try {
-                    val allItems = withContext(Dispatchers.IO) {
-                        activeReminders + completedReminders + deletedReminders
-                    }
-                    val rules = withContext(Dispatchers.IO) {
-                        NotificationRuleStore.load(context)
-                    }
-                    val preferencesJson = withContext(Dispatchers.IO) {
-                        AlertPreferences.toJson(context)
-                    }
-                    val arr = JSONArray()
-                    allItems.forEach { item ->
-                        val obj = JSONObject().apply {
-                            put("title", item.title)
-                            put("checklistJson", item.checklistJson)
-                            put("triggerTimeMillis", item.triggerTimeMillis ?: JSONObject.NULL)
-                            put("isAllDay", item.isAllDay)
-                            put("repeatRuleJson", item.repeatRuleJson)
-                            put("placeName", item.placeName ?: JSONObject.NULL)
-                            put("categoryId", item.categoryId)
-                            put("alertStrength", item.alertStrength)
-                            put("alertLeadsCsv", item.alertLeadsCsv ?: JSONObject.NULL)
-                            put("isStarred", item.isStarred)
-                            put("isCompleted", item.isCompleted)
-                            put("completedAtMillis", item.completedAtMillis ?: JSONObject.NULL)
-                            put("isDeleted", item.isDeleted)
-                            put("deletedAtMillis", item.deletedAtMillis ?: JSONObject.NULL)
-                        }
-                        arr.put(obj)
-                    }
-                    val rulesArr = JSONArray()
-                    rules.forEach { rule ->
-                        rulesArr.put(notificationRuleToJson(rule))
-                    }
-                    val root = JSONObject().apply {
-                        put("version", 4)
-                        put("exportedAtMillis", System.currentTimeMillis())
-                        put("reminders", arr)
-                        put("notificationRules", rulesArr)
-                        put("preferences", preferencesJson)
-                        put("settings", preferencesJson)
-                    }
+                    val (root, totalCount) = AutoBackup.buildBackupJson(context)
+                    val rulesCount = root.optJSONArray("notificationRules")?.length() ?: 0
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             out.write(root.toString(2).toByteArray(Charsets.UTF_8))
@@ -956,7 +917,7 @@ fun MyReminderRoot(
                     }
                     Toast.makeText(
                         context,
-                        "Exported ${allItems.size} reminders, ${rules.size} rules, and settings",
+                        "Exported $totalCount reminders, $rulesCount rules, and settings",
                         Toast.LENGTH_SHORT
                     ).show()
                 } catch (e: Exception) {
@@ -1005,7 +966,7 @@ fun MyReminderRoot(
                                     aiPrefs.putString("gemini_api_key", aiObj.optString("gemini_api_key", ""))
                                 }
                                 if (aiObj.has("gemini_model")) {
-                                    AiImport.setModel(context, aiObj.optString("gemini_model", AiImport.MODEL_NEWEST))
+                                    aiPrefs.putString("gemini_model", aiObj.optString("gemini_model", AiImport.MODEL_NEWEST))
                                 }
                                 aiPrefs.apply()
                             }
@@ -1021,6 +982,7 @@ fun MyReminderRoot(
                                 }
                             }
                             RuleLog.importJsonArray(context, root.optJSONArray("ruleLogs"))
+                            ReminderLog.importJsonArray(context, root.optJSONArray("reminderLogs"))
                         }
 
                         for (i in 0 until arr.length()) {
@@ -1095,6 +1057,7 @@ fun MyReminderRoot(
                     }
 
                     syncSettingsUiFromPrefs()
+                    backupSettingsRefresh++
                     AlarmScheduler.ensureChannels(context)
                     ReminderWidgetProvider.notifyAllWidgets(context)
 

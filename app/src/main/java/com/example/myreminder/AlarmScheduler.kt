@@ -2035,6 +2035,39 @@ object ReminderLog {
         }
     }
 
+    fun exportJsonArray(context: Context): org.json.JSONArray {
+        synchronized(lock) {
+            val f = file(context)
+            if (!f.exists()) return org.json.JSONArray()
+            return runCatching { org.json.JSONArray(f.readText()) }.getOrElse { org.json.JSONArray() }
+        }
+    }
+
+    fun importJsonArray(context: Context, arr: org.json.JSONArray?) {
+        if (arr == null || arr.length() == 0) return
+        synchronized(lock) {
+            val existing = readAll(context).toMutableList()
+            val seen = existing.map { "${it.reminderId}|${it.triggeredAtMillis}|${it.outcome}|${it.title}" }.toMutableSet()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val entry = Entry(
+                    reminderId = o.optLong("rid"),
+                    title = o.optString("title", ""),
+                    triggeredAtMillis = o.optLong("trig"),
+                    outcome = o.optString("outcome", PENDING),
+                    outcomeAtMillis = if (o.has("outAt") && !o.isNull("outAt")) o.optLong("outAt") else null,
+                    note = o.optString("note", "")
+                )
+                val key = "${entry.reminderId}|${entry.triggeredAtMillis}|${entry.outcome}|${entry.title}"
+                if (seen.add(key)) {
+                    existing.add(entry)
+                }
+            }
+            val trimmed = existing.sortedByDescending { it.triggeredAtMillis }.take(MAX_ENTRIES)
+            writeAll(context, trimmed)
+        }
+    }
+
     fun clear(context: Context) {
         synchronized(lock) {
             try {

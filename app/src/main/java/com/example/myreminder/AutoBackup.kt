@@ -101,7 +101,7 @@ object AutoBackup {
         CoroutineScope(Dispatchers.IO).launch { runBackupNow(appContext) }
     }
 
-    private suspend fun buildBackupJson(context: Context): Pair<JSONObject, Int> {
+    suspend fun buildBackupJson(context: Context): Pair<JSONObject, Int> {
         val dao = ReminderDatabase.getInstance(context).reminderDao()
         val active = dao.getActiveRemindersSync()
         val completed = dao.getCompletedReminders().first()
@@ -141,6 +141,7 @@ object AutoBackup {
             put("tree_uri", treeUri(context)?.toString() ?: JSONObject.NULL)
         }
         val ruleLogsArr = RuleLog.exportJsonArray(context)
+        val reminderLogsArr = ReminderLog.exportJsonArray(context)
         val root = JSONObject().apply {
             put("version", 5)
             put("exportedAtMillis", System.currentTimeMillis())
@@ -151,6 +152,7 @@ object AutoBackup {
             put("aiImport", aiImportJson)
             put("autoBackup", autoBackupJson)
             put("ruleLogs", ruleLogsArr)
+            put("reminderLogs", reminderLogsArr)
         }
         return root to all.size
     }
