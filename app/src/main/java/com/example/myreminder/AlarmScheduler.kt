@@ -372,6 +372,8 @@ object AlertPreferences {
             put(KEY_DISMISS_STOPS_ALL, isDismissStopsAllWatchRepeats(context))
             put(KEY_FOLLOW_DND, isFollowDnd(context))
             put(KEY_DEFAULT_LEADS, LeadTime.format(getDefaultLeads(context)))
+            put(KEY_GROUP_MODE, getReminderGroupMode(context))
+            put(KEY_DEFAULT_LEAD_MINUTES, getDefaultLeadMinutes(context))
         }
     }
 
@@ -455,6 +457,12 @@ object AlertPreferences {
         }
         if (obj.has(KEY_LOG_RETENTION_DAYS)) {
             editor.putInt(KEY_LOG_RETENTION_DAYS, obj.optInt(KEY_LOG_RETENTION_DAYS, 30))
+        }
+        if (obj.has(KEY_GROUP_MODE)) {
+            editor.putString(KEY_GROUP_MODE, obj.optString(KEY_GROUP_MODE, "NONE"))
+        }
+        if (obj.has(KEY_DEFAULT_LEAD_MINUTES)) {
+            editor.putInt(KEY_DEFAULT_LEAD_MINUTES, obj.optInt(KEY_DEFAULT_LEAD_MINUTES, 0))
         }
         editor.apply()
     }

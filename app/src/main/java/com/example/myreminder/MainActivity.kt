@@ -994,6 +994,30 @@ fun MyReminderRoot(
                         if (prefsObj != null) {
                             AlertPreferences.fromJson(context, prefsObj)
                             restoredPrefs = true
+                            root.optJSONObject("aiImport")?.let { aiObj ->
+                                AiImport.setEnabled(context, aiObj.optBoolean("enabled", false))
+                                if (aiObj.has("gemini_api_key")) {
+                                    val key = aiObj.optString("gemini_api_key", "")
+                                    context.applicationContext
+                                        .getSharedPreferences("myreminder_ai_import", Context.MODE_PRIVATE)
+                                        .edit().putString("gemini_api_key", key).apply()
+                                }
+                                if (aiObj.has("gemini_model")) {
+                                    AiImport.setModel(context, aiObj.optString("gemini_model", AiImport.MODEL_NEWEST))
+                                }
+                            }
+                            root.optJSONObject("autoBackup")?.let { abObj ->
+                                if (abObj.has("freq_days")) {
+                                    AutoBackup.setFrequencyDays(context, abObj.optInt("freq_days", 0))
+                                }
+                                if (abObj.has("tree_uri") && !abObj.isNull("tree_uri")) {
+                                    val uriStr = abObj.optString("tree_uri", "")
+                                    if (uriStr.isNotBlank()) {
+                                        AutoBackup.setTreeUri(context, android.net.Uri.parse(uriStr))
+                                    }
+                                }
+                            }
+                            RuleLog.importJsonArray(context, root.optJSONArray("ruleLogs"))
                         }
 
                         for (i in 0 until arr.length()) {

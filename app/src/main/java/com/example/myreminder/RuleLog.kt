@@ -167,6 +167,38 @@ object RuleLog {
         readAll(context).sortedByDescending { it.timeMillis }
     }
 
+    fun exportJsonArray(context: Context): JSONArray {
+        val file = file(context)
+        if (!file.exists()) return JSONArray()
+        return runCatching {
+            val obj = JSONObject(file.readText(Charsets.UTF_8))
+            obj.optJSONArray("entries") ?: JSONArray()
+        }.getOrElse { JSONArray() }
+    }
+
+    fun importJsonArray(context: Context, arr: JSONArray?) {
+        if (arr == null || arr.length() == 0) return
+        synchronized(lock) {
+            val existing = readAll(context).toMutableList()
+            val seen = existing.map { "${it.timeMillis}|${it.ruleName}|${it.sourcePackage}|${it.title}|${it.outcome}" }.toMutableSet()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val entry = Entry(
+                    timeMillis = o.optLong("timeMillis", 0L),
+                    ruleName = o.optString("ruleName", ""),
+                    sourcePackage = o.optString("sourcePackage", ""),
+                    title = o.optString("title", ""),
+                    outcome = o.optString("outcome", ""),
+                    detail = o.optString("detail", "")
+                )
+                if (seen.add("${entry.timeMillis}|${entry.ruleName}|${entry.sourcePackage}|${entry.title}|${entry.outcome}")) {
+                    existing.add(entry)
+                }
+            }
+            writeAll(context, existing.sortedByDescending { it.timeMillis }.take(MAX_ENTRIES))
+        }
+    }
+
     fun clear(context: Context) {
         synchronized(lock) {
             try {

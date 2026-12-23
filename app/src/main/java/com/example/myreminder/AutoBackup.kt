@@ -131,13 +131,26 @@ object AutoBackup {
         val rulesArr = JSONArray()
         NotificationRuleStore.load(context).forEach { rulesArr.put(notificationRuleToJson(it)) }
         val prefsJson = AlertPreferences.toJson(context)
+        val aiImportJson = JSONObject().apply {
+            put("enabled", AiImport.isSwitchedOn(context))
+            put("gemini_api_key", AiImport.apiKey(context))
+            put("gemini_model", AiImport.model(context))
+        }
+        val autoBackupJson = JSONObject().apply {
+            put("freq_days", frequencyDays(context))
+            put("tree_uri", treeUri(context)?.toString() ?: JSONObject.NULL)
+        }
+        val ruleLogsArr = RuleLog.exportJsonArray(context)
         val root = JSONObject().apply {
-            put("version", 4)
+            put("version", 5)
             put("exportedAtMillis", System.currentTimeMillis())
             put("reminders", arr)
             put("notificationRules", rulesArr)
             put("preferences", prefsJson)
             put("settings", prefsJson)
+            put("aiImport", aiImportJson)
+            put("autoBackup", autoBackupJson)
+            put("ruleLogs", ruleLogsArr)
         }
         return root to all.size
     }
