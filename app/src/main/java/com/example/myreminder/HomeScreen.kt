@@ -160,7 +160,7 @@ fun SnoozedUntilBadge(reminderId: Long) {
     ) {
         androidx.compose.material3.Text(
             text = "Snoozed until $timeText",
-            modifier = androidx.compose.foundation.layout.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = androidx.compose.ui.Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
             color = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer
         )
@@ -168,6 +168,7 @@ fun SnoozedUntilBadge(reminderId: Long) {
 }
 
 @Composable
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun HomeScreen(
     activeReminders: List<ReminderEntity>,
     completedReminders: List<ReminderEntity>,
