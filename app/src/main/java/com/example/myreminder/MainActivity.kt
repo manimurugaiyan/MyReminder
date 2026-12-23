@@ -968,7 +968,7 @@ fun MyReminderRoot(
                                 if (aiObj.has("gemini_model")) {
                                     aiPrefs.putString("gemini_model", aiObj.optString("gemini_model", AiImport.MODEL_NEWEST))
                                 }
-                                aiPrefs.apply()
+                                aiPrefs.commit()
                             }
                             root.optJSONObject("autoBackup")?.let { abObj ->
                                 if (abObj.has("freq_days")) {
@@ -1057,6 +1057,9 @@ fun MyReminderRoot(
                     }
 
                     syncSettingsUiFromPrefs()
+                    aiImportOn = AiImport.isSwitchedOn(context)
+                    aiApiKey = AiImport.apiKey(context)
+                    aiModel = AiImport.model(context)
                     backupSettingsRefresh++
                     AlarmScheduler.ensureChannels(context)
                     ReminderWidgetProvider.notifyAllWidgets(context)
