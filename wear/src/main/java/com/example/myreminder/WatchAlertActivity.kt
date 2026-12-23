@@ -68,7 +68,7 @@ class WatchAlertActivity : Activity() {
             setPadding(0, 0, 0, 24)
         }
 
-        val snoozeBtn = makeActionButton("Snooze 10m", "#1E293B", "#E2E8F0").apply {
+        val snoozeBtn = makeActionButton("Snooze", "#1E293B", "#E2E8F0").apply {
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_SNOOZE)
                 stopAlertService()
