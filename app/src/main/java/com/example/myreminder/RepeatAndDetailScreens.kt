@@ -846,7 +846,8 @@ fun DetailScreen(
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary,
-                            textDecoration = if (reminder.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                            textDecoration = if (reminder.isCompleted)
+            SnoozedUntilBadge(reminder.id) TextDecoration.LineThrough else TextDecoration.None,
                             modifier = Modifier.weight(1f)
                         )
                         if (reminder.isStarred) {

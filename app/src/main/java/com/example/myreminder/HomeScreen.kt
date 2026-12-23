@@ -147,6 +147,26 @@ private fun groupReminders(
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+
+@Composable
+fun SnoozedUntilBadge(reminderId: Long) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val snoozedUntil = AlarmScheduler.getSnoozedUntil(context, reminderId) ?: return
+    val timeText = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+        .format(java.util.Date(snoozedUntil))
+    androidx.compose.material3.Surface(
+        color = androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+    ) {
+        androidx.compose.material3.Text(
+            text = "Snoozed until $timeText",
+            modifier = androidx.compose.foundation.layout.padding(horizontal = 6.dp, vertical = 2.dp),
+            style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer
+        )
+    }
+}
+
 @Composable
 fun HomeScreen(
     activeReminders: List<ReminderEntity>,
@@ -1209,6 +1229,7 @@ private fun RecycledReminderCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+            SnoozedUntilBadge(reminder.id)
                 reminder.deletedAtMillis?.let { deletedAt ->
                     Spacer(modifier = Modifier.height(4.dp))
                     val fmt = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
