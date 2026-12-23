@@ -372,8 +372,8 @@ object AlertPreferences {
             put(KEY_DISMISS_STOPS_ALL, isDismissStopsAllWatchRepeats(context))
             put(KEY_FOLLOW_DND, isFollowDnd(context))
             put(KEY_DEFAULT_LEADS, LeadTime.format(getDefaultLeads(context)))
-            put(KEY_GROUP_MODE, getReminderGroupMode(context))
-            put(KEY_DEFAULT_LEAD_MINUTES, getDefaultLeadMinutes(context))
+            put(KEY_GROUP_MODE, getGroupModeName(context))
+            put(KEY_DEFAULT_LEAD_MINUTES, prefs(context).getInt(KEY_DEFAULT_LEAD_MINUTES, 0))
         }
     }
 

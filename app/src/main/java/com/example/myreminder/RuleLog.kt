@@ -180,18 +180,21 @@ object RuleLog {
         if (arr == null || arr.length() == 0) return
         synchronized(lock) {
             val existing = readAll(context).toMutableList()
-            val seen = existing.map { "${it.timeMillis}|${it.ruleName}|${it.sourcePackage}|${it.title}|${it.outcome}" }.toMutableSet()
+            val seen = existing.map { "${it.timeMillis}|${it.ruleName}|${it.packageName}|${it.notificationTitle}|${it.result}" }.toMutableSet()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val entry = Entry(
                     timeMillis = o.optLong("timeMillis", 0L),
                     ruleName = o.optString("ruleName", ""),
-                    sourcePackage = o.optString("sourcePackage", ""),
-                    title = o.optString("title", ""),
-                    outcome = o.optString("outcome", ""),
-                    detail = o.optString("detail", "")
+                    packageName = o.optString("packageName", ""),
+                    notificationTitle = o.optString("notificationTitle", ""),
+                    result = o.optString("result", ""),
+                    detail = o.optString("detail", ""),
+                    reminderId = o.optLong("reminderId", 0L),
+                    sourceInfo = o.optString("sourceInfo", "")
                 )
-                if (seen.add("${entry.timeMillis}|${entry.ruleName}|${entry.sourcePackage}|${entry.title}|${entry.outcome}")) {
+                val key = "${entry.timeMillis}|${entry.ruleName}|${entry.packageName}|${entry.notificationTitle}|${entry.result}"
+                if (seen.add(key)) {
                     existing.add(entry)
                 }
             }

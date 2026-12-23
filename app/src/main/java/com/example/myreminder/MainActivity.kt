@@ -995,16 +995,19 @@ fun MyReminderRoot(
                             AlertPreferences.fromJson(context, prefsObj)
                             restoredPrefs = true
                             root.optJSONObject("aiImport")?.let { aiObj ->
-                                AiImport.setEnabled(context, aiObj.optBoolean("enabled", false))
+                                val aiPrefs = context.applicationContext
+                                    .getSharedPreferences("myreminder_ai_import", android.content.Context.MODE_PRIVATE)
+                                    .edit()
+                                if (aiObj.has("enabled")) {
+                                    aiPrefs.putBoolean("enabled", aiObj.optBoolean("enabled", false))
+                                }
                                 if (aiObj.has("gemini_api_key")) {
-                                    val key = aiObj.optString("gemini_api_key", "")
-                                    context.applicationContext
-                                        .getSharedPreferences("myreminder_ai_import", Context.MODE_PRIVATE)
-                                        .edit().putString("gemini_api_key", key).apply()
+                                    aiPrefs.putString("gemini_api_key", aiObj.optString("gemini_api_key", ""))
                                 }
                                 if (aiObj.has("gemini_model")) {
                                     AiImport.setModel(context, aiObj.optString("gemini_model", AiImport.MODEL_NEWEST))
                                 }
+                                aiPrefs.apply()
                             }
                             root.optJSONObject("autoBackup")?.let { abObj ->
                                 if (abObj.has("freq_days")) {
