@@ -533,6 +533,7 @@ object AlarmScheduler {
     const val CHANNEL_MEDIUM = "reminder_medium"
     const val CHANNEL_STRONG = "reminder_strong"
     const val CHANNEL_WATCH_PULSE = "reminder_watch_pulse"
+    const val CHANNEL_ID_SILENT = "reminder_snooze_silent"
 
     fun channelIdFor(context: Context, base: String): String =
         "${base}_${AlertPreferences.getChannelSignature(context)}"
@@ -676,6 +677,13 @@ object AlarmScheduler {
                 .forEach { ch -> nm.deleteNotificationChannel(ch.id) }
         } catch (_: Exception) {
         }
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID_SILENT, "Snoozed reminders", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Silent status notification showing when a snoozed reminder will fire next"
+                setSound(null, null)
+                enableVibration(false)
+            }
+        )
     }
 
     /**
