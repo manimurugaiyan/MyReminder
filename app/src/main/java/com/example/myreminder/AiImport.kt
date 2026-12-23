@@ -61,12 +61,12 @@ Reply with ONLY one JSON object, no other text, in exactly this shape:
 Rules:
 - Work out what kind of screenshot it is.
   * An event, invitation, ticket, booking or message about ONE occasion gives exactly ONE reminder. The title is the event name plus who or what it is for, for example "Birthday party - Thiago Amezquita". The date and time are the event's. The place is the venue name and full address on one line. Put anything else useful (host, notes, dress code, RSVP status) in notes.
-  * A list of reminders or tasks (for example a reminder app's list, a to-do list or a calendar agenda) gives one reminder per list row, in order. Use the row's own title, date, time and repeat text.
+  * A list of reminders or tasks (for example Samsung Reminder, Google Tasks, a to-do list or a calendar agenda) gives EXACTLY ONE reminder per visual card/row, in top-to-bottom order. NEVER merge two adjacent cards into one reminder. Keep each card's own title, date, time and repeat text strictly together. Ignore card checkbox circles (do NOT emit them as "0", "O", or "G"), thumbnail previews, and attachment chips.
   * Any other screenshot with an obvious action, due date or appointment gives one reminder for it. If there is nothing to remind about, return {"reminders":[]}.
 - Never turn buttons, menu items, headings, section labels, status-bar text, map labels, battery, signal or app chrome into reminders (for example "Add to calendar", "Going", "Reminder", "Today", "Next 7 days", month headings).
 - Use the full date shown. If the year is missing, use the year that makes any weekday shown (for example "Thu, Dec 17") correct, otherwise the nearest upcoming date. Resolve words such as Today and Tomorrow from the "today" date given below, unless the row also shows an explicit date, which always wins.
-- If no time is shown, time is null. If no date is shown, date is null.
-- repeat: read repeat text such as "Every week on Mon, Tue", "Every 2 weeks on Sun", "Every month on the 6th", "Every month on the 1st Wed" (set nth_weekday true and weekdays ["WED"]), "Every 3 months on the 15th", "Every year on the 16th of Feb", "Every day". Use null when the item does not repeat. weekdays use MON TUE WED THU FRI SAT SUN. month_days lists day numbers for monthly repeats on fixed dates.
+- If a date is shown on the card, ALWAYS parse it to YYYY-MM-DD (do not drop it into null). If a time is shown (e.g. "2:00 PM", "8:33 AM"), ALWAYS parse it to 24-hour HH:mm. Only return null when the card truly has no date/time. Never leave a reminder card's date/time inside the title string.
+- repeat: read repeat text carefully for each card, such as "Every week on Mon, Tue, Wed, Th...", "Every 2 weeks on Sun", "Every 3 weeks on Sun", "Every 6 weeks on Fri", "Every month on the 6th", "Every month on the 1st Wed" (set nth_weekday true and weekdays ["WED"]), "Every 3 months on the 15th", "Every 6 months on the 7th", "Every year on the last Fri of Aug" (set nth_weekday true and weekdays ["FRI"]), "Every year on the 16th of Feb", "Every day". Use null ONLY when the card has no repeat line. Do NOT carry a repeat rule over from a neighboring card. weekdays use MON TUE WED THU FRI SAT SUN. month_days lists day numbers for monthly repeats on fixed dates.
 - If several screenshot parts are provided they are consecutive pieces of one long screenshot with a little overlap. Do not return the same row twice.
 - Copy titles faithfully; fix obvious OCR-style typos only when certain. Do not invent details that are not visible."""
 
@@ -81,7 +81,7 @@ Rules:
                 for ((index, uri) in uris.withIndex()) {
                     val pieces = prepareImages(context, uri)
                     for ((p, base64) in pieces.withIndex()) {
-                        if (imageCount >= 12) break
+                        if (imageCount >= 200) break
                         parts.put(JSONObject().put("text", "Screenshot ${index + 1}, part ${p + 1} of ${pieces.size}:"))
                         parts.put(
                             JSONObject().put(
@@ -298,6 +298,26 @@ Rules:
         return cal.timeInMillis
     }
 
+
+    private val SECTION_HEADER_PREFIX = Regex(
+        """(?i)^(?:<\s*my\s+reminders\s+|my\s+reminders\s+|today\s+|tomorrow\s+|next\s+7\s+days\s+|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{4}\s+)"""
+    )
+
+    private fun cleanListTitle(raw: String): String? {
+        var t = raw.trim()
+        // Strip leading checkbox-circle OCR artifacts ("0 ", "O ", "G ", "○ ")
+        t = t.replace(Regex("""^(?:[○◯〇]|[0OG])\s+(?=[A-Za-z])"""), "")
+        // Strip leading app-bar or month section header bleed
+        var prev: String
+        do {
+            prev = t
+            t = t.replace(SECTION_HEADER_PREFIX, "").trim()
+        } while (t != prev)
+        t = t.trim()
+        if (t.length < 2) return null
+        return t
+    }
+
     private fun parseReminders(answer: String, nowMillis: Long): List<ImportCandidate> {
         val start = answer.indexOf('{')
         val end = answer.lastIndexOf('}')
@@ -308,7 +328,8 @@ Rules:
         val seen = mutableSetOf<String>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val title = nullableString(o, "title") ?: continue
+            val rawTitle = nullableString(o, "title") ?: continue
+            val title = cleanListTitle(rawTitle) ?: continue
             val date = nullableString(o, "date")?.takeIf { Regex("""\d{4}-\d{1,2}-\d{1,2}""").matches(it) }
             val time = nullableString(o, "time")?.takeIf { Regex("""\d{1,2}:\d{2}""").matches(it) }
             val trigger = triggerMillis(date, time, nowMillis)
