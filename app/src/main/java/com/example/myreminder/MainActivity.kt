@@ -336,7 +336,7 @@ fun MyReminderRoot(
     var showLogDialog by remember { mutableStateOf(false) }
     var showImportLogDialog by remember { mutableStateOf(false) }
     var settingsCategory by remember { mutableStateOf("ALL") }
-    val settingsListState = rememberLazyListState()
+    val settingsListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     var editingReminderId by remember { mutableStateOf<Long?>(null) }
     var draftTitle by remember { mutableStateOf("") }
