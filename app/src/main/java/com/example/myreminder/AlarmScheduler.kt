@@ -831,6 +831,22 @@ object AlarmScheduler {
     /** Snoozes for [minutes], or for the user's configured snooze time when [minutes] is 0 or less. */
     private const val SNOOZE_STATUS_ID_OFFSET = 900_000
 
+    fun getSnoozedUntil(context: Context, reminderId: Long): Long? {
+        val p = context.applicationContext.getSharedPreferences("myreminder_snooze_state", Context.MODE_PRIVATE)
+        val v = p.getLong("snooze_$reminderId", 0L)
+        return if (v > System.currentTimeMillis()) v else null
+    }
+
+    fun setSnoozedUntil(context: Context, reminderId: Long, triggerAtMillis: Long) {
+        context.applicationContext.getSharedPreferences("myreminder_snooze_state", Context.MODE_PRIVATE)
+            .edit().putLong("snooze_$reminderId", triggerAtMillis).apply()
+    }
+
+    fun clearSnoozedUntil(context: Context, reminderId: Long) {
+        context.applicationContext.getSharedPreferences("myreminder_snooze_state", Context.MODE_PRIVATE)
+            .edit().remove("snooze_$reminderId").apply()
+    }
+
     fun showSnoozedNotification(context: Context, reminderId: Long, triggerAtMillis: Long) {
         ensureChannels(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -864,6 +880,7 @@ object AlarmScheduler {
     fun cancelSnoozedNotification(context: Context, reminderId: Long) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(reminderId.toInt() + SNOOZE_STATUS_ID_OFFSET)
+        clearSnoozedUntil(context, reminderId)
     }
 
     /** Snoozes for [minutes], or for the user's configured snooze time when [minutes] is 0 or less. */
@@ -873,6 +890,7 @@ object AlarmScheduler {
         stopAlertEffects(context, reminderId)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val triggerAt = System.currentTimeMillis() + snoozeMinutes * 60_000L
+        setSnoozedUntil(context, reminderId, triggerAt)
         val pending = buildTriggerPendingIntent(context, reminderId, ACTION_FIRE_REMINDER)
         try {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
@@ -880,6 +898,7 @@ object AlarmScheduler {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
         }
         showSnoozedNotification(context, reminderId, triggerAt)
+        ReminderWidgetProvider.notifyAllWidgets(context)
     }
 
     fun cancelReminder(context: Context, reminderId: Long) {
