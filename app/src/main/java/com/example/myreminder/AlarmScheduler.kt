@@ -372,8 +372,6 @@ object AlertPreferences {
             put(KEY_DISMISS_STOPS_ALL, isDismissStopsAllWatchRepeats(context))
             put(KEY_FOLLOW_DND, isFollowDnd(context))
             put(KEY_DEFAULT_LEADS, LeadTime.format(getDefaultLeads(context)))
-            put(KEY_GROUP_MODE, getGroupModeName(context))
-            put(KEY_DEFAULT_LEAD_MINUTES, prefs(context).getInt(KEY_DEFAULT_LEAD_MINUTES, 0))
         }
     }
 
@@ -457,12 +455,6 @@ object AlertPreferences {
         }
         if (obj.has(KEY_LOG_RETENTION_DAYS)) {
             editor.putInt(KEY_LOG_RETENTION_DAYS, obj.optInt(KEY_LOG_RETENTION_DAYS, 30))
-        }
-        if (obj.has(KEY_GROUP_MODE)) {
-            editor.putString(KEY_GROUP_MODE, obj.optString(KEY_GROUP_MODE, "NONE"))
-        }
-        if (obj.has(KEY_DEFAULT_LEAD_MINUTES)) {
-            editor.putInt(KEY_DEFAULT_LEAD_MINUTES, obj.optInt(KEY_DEFAULT_LEAD_MINUTES, 0))
         }
         editor.apply()
     }
@@ -829,6 +821,44 @@ object AlarmScheduler {
     }
 
     /** Snoozes for [minutes], or for the user's configured snooze time when [minutes] is 0 or less. */
+    private const val SNOOZE_STATUS_ID_OFFSET = 900_000
+
+    fun showSnoozedNotification(context: Context, reminderId: Long, triggerAtMillis: Long) {
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val title = ReminderLog.getAll(context).firstOrNull { it.reminderId == reminderId }?.title
+            ?.ifBlank { "Reminder" } ?: "Reminder"
+        val timeText = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+            .format(java.util.Date(triggerAtMillis))
+        val openIntent = PendingIntent.getActivity(
+            context,
+            (reminderId * 10 + 9).toInt(),
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(ReminderWidgetProvider.EXTRA_WIDGET_ACTION, ReminderWidgetProvider.ACTION_OPEN_DETAIL)
+                putExtra(ReminderWidgetProvider.EXTRA_REMINDER_ID, reminderId)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID_SILENT)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("Snoozed until $timeText")
+            .setContentText(title)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setLocalOnly(true)
+            .setContentIntent(openIntent)
+            .build()
+        nm.notify(reminderId.toInt() + SNOOZE_STATUS_ID_OFFSET, notification)
+    }
+
+    fun cancelSnoozedNotification(context: Context, reminderId: Long) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(reminderId.toInt() + SNOOZE_STATUS_ID_OFFSET)
+    }
+
+    /** Snoozes for [minutes], or for the user's configured snooze time when [minutes] is 0 or less. */
     fun snoozeReminder(context: Context, reminderId: Long, minutes: Int = 0) {
         val snoozeMinutes = if (minutes > 0) minutes else AlertPreferences.getSnoozeMinutes(context)
         ReminderLog.markResolved(context, reminderId, ReminderLog.SNOOZED)
@@ -841,6 +871,7 @@ object AlarmScheduler {
         } catch (_: Exception) {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
         }
+        showSnoozedNotification(context, reminderId, triggerAt)
     }
 
     fun cancelReminder(context: Context, reminderId: Long) {
@@ -851,6 +882,7 @@ object AlarmScheduler {
         cancelHeadsUpAlarms(context, reminderId)
         cancelHeadsUpNotifications(context, reminderId)
         cancelEscalation(context, reminderId)
+        cancelSnoozedNotification(context, reminderId)
     }
 
     /**
@@ -2032,39 +2064,6 @@ object ReminderLog {
             val before = list.size
             applyRetention(context, list)
             if (list.size != before) writeAll(context, list)
-        }
-    }
-
-    fun exportJsonArray(context: Context): org.json.JSONArray {
-        synchronized(lock) {
-            val f = file(context)
-            if (!f.exists()) return org.json.JSONArray()
-            return runCatching { org.json.JSONArray(f.readText()) }.getOrElse { org.json.JSONArray() }
-        }
-    }
-
-    fun importJsonArray(context: Context, arr: org.json.JSONArray?) {
-        if (arr == null || arr.length() == 0) return
-        synchronized(lock) {
-            val existing = readAll(context).toMutableList()
-            val seen = existing.map { "${it.reminderId}|${it.triggeredAtMillis}|${it.outcome}|${it.title}" }.toMutableSet()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val entry = Entry(
-                    reminderId = o.optLong("rid"),
-                    title = o.optString("title", ""),
-                    triggeredAtMillis = o.optLong("trig"),
-                    outcome = o.optString("outcome", PENDING),
-                    outcomeAtMillis = if (o.has("outAt") && !o.isNull("outAt")) o.optLong("outAt") else null,
-                    note = o.optString("note", "")
-                )
-                val key = "${entry.reminderId}|${entry.triggeredAtMillis}|${entry.outcome}|${entry.title}"
-                if (seen.add(key)) {
-                    existing.add(entry)
-                }
-            }
-            val trimmed = existing.sortedByDescending { it.triggeredAtMillis }.take(MAX_ENTRIES)
-            writeAll(context, trimmed)
         }
     }
 
