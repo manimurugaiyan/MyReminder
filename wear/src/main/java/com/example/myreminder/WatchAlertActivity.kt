@@ -20,17 +20,23 @@ import com.google.android.gms.wearable.Wearable
 class WatchAlertActivity : Activity() {
     private var alertId: String? = null
     private var actionHandled = false
+    private var receiverRegistered = false
 
     private val closeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_CLOSE_ALERT) {
-                finishAndRemoveTask()
+                closeScreen()
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.action == ACTION_CLOSE_ALERT) {
+            closeScreen()
+            return
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -66,7 +72,7 @@ class WatchAlertActivity : Activity() {
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_SNOOZE)
                 stopAlertService()
-                finishAndRemoveTask()
+                closeScreen()
             }
         }
 
@@ -74,7 +80,7 @@ class WatchAlertActivity : Activity() {
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_DISMISS)
                 stopAlertService()
-                finishAndRemoveTask()
+                closeScreen()
             }
         }
 
@@ -82,7 +88,7 @@ class WatchAlertActivity : Activity() {
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_DISMISS)
                 stopAlertService()
-                finishAndRemoveTask()
+                closeScreen()
             }
         }
 
@@ -94,17 +100,34 @@ class WatchAlertActivity : Activity() {
 
         val filter = IntentFilter(ACTION_CLOSE_ALERT)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(closeReceiver, filter, RECEIVER_NOT_EXPORTED)
+            applicationContext.registerReceiver(closeReceiver, filter, RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(closeReceiver, filter)
+            applicationContext.registerReceiver(closeReceiver, filter)
         }
+        receiverRegistered = true
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         if (intent?.action == ACTION_CLOSE_ALERT) {
+            closeScreen()
+        }
+    }
+
+    private fun closeScreen() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setTurnScreenOn(false)
+        }
+        try {
             finishAndRemoveTask()
+        } catch (_: Exception) {
+            finish()
+        }
+        try {
+            moveTaskToBack(true)
+        } catch (_: Exception) {
         }
     }
 
@@ -154,14 +177,17 @@ class WatchAlertActivity : Activity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onStop()
         if (!isChangingConfigurations && !actionHandled) {
-            finishAndRemoveTask()
+            closeScreen()
         }
     }
 
     override fun onDestroy() {
-        try {
-            unregisterReceiver(closeReceiver)
-        } catch (_: Exception) {
+        if (receiverRegistered) {
+            try {
+                applicationContext.unregisterReceiver(closeReceiver)
+            } catch (_: Exception) {
+            }
+            receiverRegistered = false
         }
         super.onDestroy()
     }

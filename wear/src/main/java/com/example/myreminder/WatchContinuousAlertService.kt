@@ -146,7 +146,21 @@ class WatchContinuousAlertService : Service() {
         }
         wakeLock = null
         activeAlertId = null
-        sendBroadcast(Intent(WatchAlertActivity.ACTION_CLOSE_ALERT))
+        sendBroadcast(
+            Intent(WatchAlertActivity.ACTION_CLOSE_ALERT).setPackage(packageName)
+        )
+        try {
+            startActivity(
+                Intent(this, WatchAlertActivity::class.java)
+                    .setAction(WatchAlertActivity.ACTION_CLOSE_ALERT)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    )
+            )
+        } catch (_: Exception) {
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
