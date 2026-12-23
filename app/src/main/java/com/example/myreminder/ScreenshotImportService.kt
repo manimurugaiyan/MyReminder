@@ -268,7 +268,7 @@ class ScreenshotImportService : Service() {
                         .map { ImportCandidate(it.title, it.triggerTimeMillis, it.repeatRule) }
                 }
             }
-            val note = aiMessage?.let { "AI reading unavailable ($it). Used on-device reading instead." }
+            val note = if (aiMessage != null && candidates.isNotEmpty()) "AI partial result ($aiMessage)" else aiMessage?.let { "AI reading unavailable ($it). Used on-device reading instead." }
             if (candidates.isEmpty()) {
                 ImportCoordinator.fail(ctx, "No reminders were detected in the screenshots." + (note?.let { " $it" } ?: ""))
             } else {

@@ -89,7 +89,7 @@ Rules:
                 val mergedCandidates = mutableListOf<ImportCandidate>()
                 val seenKeys = mutableSetOf<String>()
                 var lastError: String? = null
-                val batchSize = 6
+                val batchSize = 2
                 var offset = 0
                 while (offset < allTiles.size) {
                     val batch = allTiles.subList(offset, min(allTiles.size, offset + batchSize))
@@ -245,7 +245,8 @@ Rules:
         return o.optString(name).trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
     }
 
-    private fun toRepeat(r: JSONObject): RepeatRule? {
+    private fun toRepeat(r: JSONObject, triggerMillis: Long? = null): RepeatRule? {
+        val triggerCal = triggerMillis?.let { Calendar.getInstance().apply { timeInMillis = it } }
         val unit = when (r.optString("unit").lowercase(Locale.US)) {
             "minute" -> RepeatUnit.MINUTE
             "hour" -> RepeatUnit.HOUR
@@ -266,7 +267,12 @@ Rules:
         }
         val nth = r.optBoolean("nth_weekday", false)
         return when (unit) {
-            RepeatUnit.WEEK -> RepeatRule(enabled = true, interval = interval, unit = unit, weekDays = days.distinct().sorted())
+            RepeatUnit.WEEK -> {
+                val wd = days.distinct().sorted().ifEmpty {
+                    triggerCal?.let { listOf(it.get(Calendar.DAY_OF_WEEK)) } ?: emptyList()
+                }
+                RepeatRule(enabled = true, interval = interval, unit = unit, weekDays = wd)
+            }
             RepeatUnit.MONTH -> when {
                 nth && days.isNotEmpty() -> RepeatRule(
                     enabled = true, interval = interval, unit = unit,
@@ -278,13 +284,22 @@ Rules:
                 )
                 else -> RepeatRule(enabled = true, interval = interval, unit = unit, monthlyMode = MonthlyMode.DAY_OF_MONTH)
             }
-            RepeatUnit.YEAR -> if (nth && days.isNotEmpty()) {
-                RepeatRule(
-                    enabled = true, interval = interval, unit = unit,
-                    weekDays = days.distinct().sorted(), yearlyMode = YearlyMode.NTH_WEEKDAY_OF_MONTH
-                )
-            } else {
-                RepeatRule(enabled = true, interval = interval, unit = unit)
+            RepeatUnit.YEAR -> {
+                val months = triggerCal?.let { listOf(it.get(Calendar.MONTH) + 1) } ?: emptyList()
+                if (nth && days.isNotEmpty()) {
+                    RepeatRule(
+                        enabled = true, interval = interval, unit = unit,
+                        weekDays = days.distinct().sorted(),
+                        yearlyMode = YearlyMode.NTH_WEEKDAY_OF_MONTH,
+                        yearlyMonths = months
+                    )
+                } else {
+                    RepeatRule(
+                        enabled = true, interval = interval, unit = unit,
+                        yearlyMode = YearlyMode.DATE_OF_YEAR,
+                        yearlyMonths = months
+                    )
+                }
             }
             else -> RepeatRule(enabled = true, interval = interval, unit = unit)
         }
@@ -354,7 +369,7 @@ Rules:
             val date = nullableString(o, "date")?.takeIf { Regex("""\d{4}-\d{1,2}-\d{1,2}""").matches(it) }
             val time = nullableString(o, "time")?.takeIf { Regex("""\d{1,2}:\d{2}""").matches(it) }
             val trigger = triggerMillis(date, time, nowMillis)
-            val repeat = o.optJSONObject("repeat")?.let { toRepeat(it) } ?: RepeatRule()
+            val repeat = o.optJSONObject("repeat")?.let { toRepeat(it, trigger) } ?: RepeatRule()
             val key = title.lowercase(Locale.US) + "|" + (trigger ?: 0L)
             if (!seen.add(key)) continue
             out.add(

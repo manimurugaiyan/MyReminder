@@ -147,38 +147,69 @@ object LocalScreenshotReader {
         "sun" -> 1; "mon" -> 2; "tue" -> 3; "wed" -> 4; "thu" -> 5; "fri" -> 6; "sat" -> 7; else -> 0
     }
 
-    fun parseRepeatLine(raw: String): RepeatRule? {
+    private fun monthIndex(word: String): Int = when (word.lowercase(Locale.US).take(3)) {
+        "jan" -> 1; "feb" -> 2; "mar" -> 3; "apr" -> 4; "may" -> 5; "jun" -> 6
+        "jul" -> 7; "aug" -> 8; "sep" -> 9; "oct" -> 10; "nov" -> 11; "dec" -> 12
+        else -> 0
+    }
+
+    fun parseRepeatLine(raw: String, triggerMillis: Long? = null): RepeatRule? {
         val m = Regex("""(?i)every\s+(?:(\d+)\s+)?(day|week|month|year)s?(?:\s+on\s+(.*))?""").find(raw) ?: return null
         val interval = m.groupValues[1].toIntOrNull()?.coerceAtLeast(1) ?: 1
         val tail = m.groupValues[3].trim()
+        val triggerCal = triggerMillis?.let { Calendar.getInstance().apply { timeInMillis = it } }
         return when (m.groupValues[2].lowercase(Locale.US)) {
             "day" -> RepeatRule(enabled = true, interval = interval, unit = RepeatUnit.DAY)
             "week" -> {
-                val days = Regex("""(?i)(sun|mon|tue|wed|thu|fri|sat)[a-z]*""").findAll(tail)
-                    .map { dayIndex(it.groupValues[1]) }.filter { it > 0 }.distinct().sorted().toList()
+                val days = Regex("""(?i)(sun|mon|tue|wed|th|thu|fri|sat)[a-z]*""").findAll(tail)
+                    .map {
+                        val tok = it.groupValues[1].lowercase(Locale.US)
+                        if (tok == "th") Calendar.THURSDAY else dayIndex(tok)
+                    }
+                    .filter { it > 0 }.distinct().sorted().toMutableList()
+                if (days.isEmpty() && triggerCal != null) {
+                    days.add(triggerCal.get(Calendar.DAY_OF_WEEK))
+                }
                 RepeatRule(enabled = true, interval = interval, unit = RepeatUnit.WEEK, weekDays = days)
             }
             "month" -> {
                 val nth = Regex("""(?i)the\s+(\d+|last)(?:st|nd|rd|th)?\s+(sun|mon|tue|wed|thu|fri|sat)""").find(tail)
-                val dates = Regex("""(?i)the\s+(\d{1,2})(?:st|nd|rd|th)""").findAll(tail).map { it.groupValues[1].toInt() }.toList()
+                val dates = Regex("""(?i)(\d{1,2})(?:st|nd|rd|th)""").findAll(tail)
+                    .map { it.groupValues[1].toInt() }.filter { it in 1..31 }.distinct().sorted().toList()
                 when {
                     nth != null -> RepeatRule(
                         enabled = true, interval = interval, unit = RepeatUnit.MONTH,
                         weekDays = listOf(dayIndex(nth.groupValues[2])), monthlyMode = MonthlyMode.NTH_WEEKDAY
                     )
-                    dates.size > 1 -> RepeatRule(
+                    dates.isNotEmpty() -> RepeatRule(
                         enabled = true, interval = interval, unit = RepeatUnit.MONTH,
-                        monthlyMode = MonthlyMode.SPECIFIC_DATES, specificMonthDates = dates.sorted()
+                        monthlyMode = if (dates.size > 1) MonthlyMode.SPECIFIC_DATES else MonthlyMode.DAY_OF_MONTH,
+                        specificMonthDates = dates
+                    )
+                    triggerCal != null -> RepeatRule(
+                        enabled = true, interval = interval, unit = RepeatUnit.MONTH,
+                        monthlyMode = MonthlyMode.DAY_OF_MONTH,
+                        specificMonthDates = listOf(triggerCal.get(Calendar.DAY_OF_MONTH))
                     )
                     else -> RepeatRule(enabled = true, interval = interval, unit = RepeatUnit.MONTH, monthlyMode = MonthlyMode.DAY_OF_MONTH)
                 }
             }
             else -> {
                 val nth = Regex("""(?i)the\s+(\d+|last)(?:st|nd|rd|th)?\s+(sun|mon|tue|wed|thu|fri|sat)""").find(tail)
+                val moMatch = Regex("""(?i)(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*""").find(tail)
+                val mo = moMatch?.let { monthIndex(it.groupValues[1]) }?.takeIf { it > 0 }
+                    ?: triggerCal?.let { it.get(Calendar.MONTH) + 1 }
+                val months = if (mo != null) listOf(mo) else emptyList()
                 if (nth != null) RepeatRule(
                     enabled = true, interval = interval, unit = RepeatUnit.YEAR,
-                    weekDays = listOf(dayIndex(nth.groupValues[2])), yearlyMode = YearlyMode.NTH_WEEKDAY_OF_MONTH
-                ) else RepeatRule(enabled = true, interval = interval, unit = RepeatUnit.YEAR)
+                    weekDays = listOf(dayIndex(nth.groupValues[2])),
+                    yearlyMode = YearlyMode.NTH_WEEKDAY_OF_MONTH,
+                    yearlyMonths = months
+                ) else RepeatRule(
+                    enabled = true, interval = interval, unit = RepeatUnit.YEAR,
+                    yearlyMode = YearlyMode.DATE_OF_YEAR,
+                    yearlyMonths = months
+                )
             }
         }
     }
@@ -221,7 +252,12 @@ object LocalScreenshotReader {
                 }
             }
 
-            if (s.isNotEmpty()) out.add(s)
+            if (s.isNotEmpty()) {
+                // Split mid-line card boundaries where an OCR glitch left "PMn ", "AMn ", "○ ", or "0 " between two titles
+                val parts = s.split(Regex("""(?i)(?<=(?:am|pm))[n\s]+(?=[A-Z])|\s+[○◯〇]\s+"""))
+                    .map { it.trim() }.filter { it.isNotEmpty() }
+                out.addAll(parts)
+            }
             if (!extractedDate.isNullOrEmpty()) out.add(extractedDate)
             if (!extractedRepeat.isNullOrEmpty()) out.add(extractedRepeat)
         }
@@ -237,7 +273,7 @@ object LocalScreenshotReader {
 
         // Only treat as a single event page if there are no repeat lines and at most 1 date line
         // AND the remaining text is short (e.g. a single invite).
-        if (dateCount <= 1 && repeatCount == 0 && kinds.count { it == Kind.TEXT } <= 4) {
+        if (false) {
             return readEvent(lines, kinds, nowMillis)
         }
         return readList(lines, kinds, nowMillis)
@@ -302,7 +338,7 @@ object LocalScreenshotReader {
                 if (title.length < 2 && d.dateLine == null && d.repeatLine == null) return@mapNotNull null
                 val finalTitle = if (title.length >= 2) title else (d.dateLine ?: d.repeatLine ?: return@mapNotNull null)
                 val trigger = d.dateLine?.let { triggerFor(it, nowMillis) }
-                val repeat = d.repeatLine?.let { parseRepeatLine(it) } ?: RepeatRule()
+                val repeat = d.repeatLine?.let { parseRepeatLine(it, trigger) } ?: RepeatRule()
                 ImportCandidate(
                     title = finalTitle,
                     triggerTimeMillis = trigger,
