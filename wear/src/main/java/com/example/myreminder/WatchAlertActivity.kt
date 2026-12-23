@@ -24,7 +24,7 @@ class WatchAlertActivity : Activity() {
     private val closeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_CLOSE_ALERT) {
-                finish()
+                finishAndRemoveTask()
             }
         }
     }
@@ -66,7 +66,7 @@ class WatchAlertActivity : Activity() {
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_SNOOZE)
                 stopAlertService()
-                finish()
+                finishAndRemoveTask()
             }
         }
 
@@ -74,7 +74,7 @@ class WatchAlertActivity : Activity() {
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_DISMISS)
                 stopAlertService()
-                finish()
+                finishAndRemoveTask()
             }
         }
 
@@ -82,7 +82,7 @@ class WatchAlertActivity : Activity() {
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_DISMISS)
                 stopAlertService()
-                finish()
+                finishAndRemoveTask()
             }
         }
 
@@ -98,6 +98,13 @@ class WatchAlertActivity : Activity() {
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(closeReceiver, filter)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent?.action == ACTION_CLOSE_ALERT) {
+            finishAndRemoveTask()
         }
     }
 
@@ -147,7 +154,7 @@ class WatchAlertActivity : Activity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onStop()
         if (!isChangingConfigurations && !actionHandled) {
-            finish()
+            finishAndRemoveTask()
         }
     }
 
