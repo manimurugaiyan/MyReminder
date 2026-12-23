@@ -2694,7 +2694,7 @@ fun MyReminderRoot(
                 Row {
                     TextButton(
                         onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                             clipboard?.setPrimaryClip(
                                 android.content.ClipData.newPlainText("MyReminder Import Log", rawLogText)
                             )
