@@ -61,7 +61,7 @@ class WatchAlertActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(18), dp(22), dp(18), dp(20))
+            setPadding(dp(14), dp(20), dp(14), dp(24))
         }
 
         val badge = TextView(this).apply {
@@ -75,7 +75,7 @@ class WatchAlertActivity : Activity() {
 
         val titleView = TextView(this).apply {
             text = title
-            textSize = 17f
+            textSize = 19f
             setTextColor(Color.parseColor("#F8FAFC"))
             gravity = Gravity.CENTER
             setPadding(dp(6), 0, dp(6), dp(14))
@@ -94,7 +94,7 @@ class WatchAlertActivity : Activity() {
             contentDesc = "Snooze",
             bgHex = "#1D4ED8",
             tintHex = "#EFF6FF",
-            sizePx = dp(46),
+            sizePx = dp(58),
             glyph = "Z"
         ).apply {
             setOnClickListener {
@@ -108,11 +108,11 @@ class WatchAlertActivity : Activity() {
             contentDesc = "Complete",
             bgHex = "#15803D",
             tintHex = "#DCFCE7",
-            sizePx = dp(46),
+            sizePx = dp(58),
             glyph = "✓"
         ).apply {
             setOnClickListener {
-                sendWearMessage(WearAlertProtocol.PATH_ALERT_DISMISS)
+                sendWearMessage(WearAlertProtocol.PATH_ALERT_COMPLETE)
                 stopAlertService()
                 closeScreen()
             }
@@ -122,7 +122,7 @@ class WatchAlertActivity : Activity() {
             contentDesc = "Dismiss",
             bgHex = "#BE123C",
             tintHex = "#FFE4E6",
-            sizePx = dp(46),
+            sizePx = dp(58),
             glyph = "✕"
         ).apply {
             setOnClickListener {
@@ -132,7 +132,7 @@ class WatchAlertActivity : Activity() {
             }
         }
 
-        val spacing = dp(12)
+        val spacing = dp(18)
         actionsRow.addView(snoozeBtn)
         actionsRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(spacing, 1) })
         actionsRow.addView(completeBtn)

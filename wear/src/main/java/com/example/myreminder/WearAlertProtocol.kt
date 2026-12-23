@@ -3,6 +3,7 @@ package com.example.myreminder
 object WearAlertProtocol {
     const val PATH_ALERT_TRIGGER = "/myreminder/alert/trigger"
     const val PATH_ALERT_DISMISS = "/myreminder/alert/dismiss"
+    const val PATH_ALERT_COMPLETE = "/myreminder/alert/complete"
     const val PATH_ALERT_SNOOZE = "/myreminder/alert/snooze"
 
     const val KEY_ALERT_ID = "alert_id"
