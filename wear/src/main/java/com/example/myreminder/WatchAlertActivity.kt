@@ -14,6 +14,9 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -147,6 +150,12 @@ class WatchAlertActivity : Activity() {
                 stopAlertService()
                 closeScreen()
             }
+            setOnLongClickListener {
+                sendWearMessage(WearAlertProtocol.PATH_ALERT_DISMISS)
+                stopAlertService()
+                closeScreen()
+                true
+            }
         }
 
         val completeCol = LinearLayout(this).apply {
@@ -177,7 +186,21 @@ class WatchAlertActivity : Activity() {
         val scrollView = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = true
+            isFocusable = true
+            isFocusableInTouchMode = true
             setBackgroundColor(Color.parseColor("#0B0F17"))
+            setOnGenericMotionListener { v, event ->
+                if (event.action == MotionEvent.ACTION_SCROLL &&
+                    event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
+                ) {
+                    val delta = -event.getAxisValue(MotionEvent.AXIS_SCROLL) *
+                        ViewConfiguration.get(context).scaledVerticalScrollFactor
+                    (v as ScrollView).smoothScrollBy(0, delta.toInt())
+                    true
+                } else {
+                    false
+                }
+            }
             addView(
                 content,
                 ViewGroup.LayoutParams(
@@ -187,6 +210,7 @@ class WatchAlertActivity : Activity() {
             )
         }
         setContentView(scrollView)
+        scrollView.post { scrollView.requestFocus() }
 
         val filter = IntentFilter(ACTION_CLOSE_ALERT)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
