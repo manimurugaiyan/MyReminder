@@ -275,17 +275,21 @@ class WatchAlertActivity : Activity() {
 
     private fun closeScreen() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.decorView.setBackgroundColor(Color.BLACK)
+        try {
+            finish()
+        } catch (_: Exception) {
+        }
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            } catch (_: Exception) {
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setTurnScreenOn(false)
-        }
-        try {
-            finishAndRemoveTask()
-        } catch (_: Exception) {
-            finish()
-        }
-        try {
-            moveTaskToBack(true)
-        } catch (_: Exception) {
         }
     }
 
