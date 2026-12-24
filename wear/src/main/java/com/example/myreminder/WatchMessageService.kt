@@ -42,6 +42,7 @@ class WatchMessageService : WearableListenerService() {
                 }
             }
             WearAlertProtocol.PATH_ALERT_DISMISS,
+            WearAlertProtocol.PATH_ALERT_COMPLETE,
             WearAlertProtocol.PATH_ALERT_SNOOZE -> {
                 val alertId = String(messageEvent.data, Charsets.UTF_8)
                 val intent = Intent(this, WatchContinuousAlertService::class.java).apply {
@@ -49,7 +50,9 @@ class WatchMessageService : WearableListenerService() {
                     putExtra(WearAlertProtocol.KEY_ALERT_ID, alertId)
                 }
                 startService(intent)
-                sendBroadcast(Intent(WatchAlertActivity.ACTION_CLOSE_ALERT))
+                sendBroadcast(
+                    Intent(WatchAlertActivity.ACTION_CLOSE_ALERT).setPackage(packageName)
+                )
             }
         }
     }
