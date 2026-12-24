@@ -12,6 +12,10 @@ class WatchMessageService : WearableListenerService() {
         Log.d(TAG, "onMessageReceived path=${messageEvent.path}")
         when (messageEvent.path) {
             WearAlertProtocol.PATH_ALERT_TRIGGER -> {
+                if (WristState.isOffWrist(this)) {
+                    Log.d(TAG, "Watch is not on the wrist, alert skipped")
+                    return
+                }
                 val json = JSONObject(String(messageEvent.data, Charsets.UTF_8))
                 val alertId = json.optString(WearAlertProtocol.KEY_ALERT_ID, "")
                 val title = json.optString(WearAlertProtocol.KEY_TITLE, "Reminder")

@@ -39,6 +39,16 @@ class WatchContinuousAlertService : Service() {
     private var sensorManager: SensorManager? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastShakeMs = 0L
+    private var timeoutJob: Job? = null
+
+    /** Stops the alert if the watch is taken off while it is ringing. */
+    private val wristListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.values[0] == 0f) stopAlert()
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
 
     private val shakeListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
@@ -67,6 +77,8 @@ class WatchContinuousAlertService : Service() {
                 startForeground(NOTIFICATION_ID, buildNotification(title))
                 registerShakeDismiss()
                 startVibrationLoop(repeatMs)
+                registerWristCheck()
+                startTimeout()
             }
             ACTION_STOP -> stopAlert()
         }
@@ -78,7 +90,7 @@ class WatchContinuousAlertService : Service() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MyReminder:WearContinuousAlert").apply {
             setReferenceCounted(false)
-            acquire(MAX_RUN_MS)
+            acquire(MAX_RUN_MS + 5_000L)
         }
     }
 
@@ -125,6 +137,21 @@ class WatchContinuousAlertService : Service() {
         }
     }
 
+    private fun registerWristCheck() {
+        val sm = sensorManager ?: return
+        sm.unregisterListener(wristListener)
+        WristState.sensor(sm)?.let { sm.registerListener(wristListener, it, SensorManager.SENSOR_DELAY_NORMAL) }
+    }
+
+    /** Ends the watch alert after 1 minute. The reminder stays pending on the phone. */
+    private fun startTimeout() {
+        timeoutJob?.cancel()
+        timeoutJob = scope.launch {
+            delay(MAX_RUN_MS)
+            stopAlert()
+        }
+    }
+
     private fun dismissAlert() {
         val alertId = activeAlertId ?: return
         Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener { nodes ->
@@ -139,7 +166,10 @@ class WatchContinuousAlertService : Service() {
 
     private fun stopAlert() {
         pulseJob?.cancel()
+        timeoutJob?.cancel()
+        getVibrator()?.cancel()
         sensorManager?.unregisterListener(shakeListener)
+        sensorManager?.unregisterListener(wristListener)
         try {
             wakeLock?.let { if (it.isHeld) it.release() }
         } catch (_: Exception) {
@@ -191,6 +221,6 @@ class WatchContinuousAlertService : Service() {
         const val ACTION_START = "com.example.myreminder.ACTION_START_WATCH_ALERT"
         const val ACTION_STOP = "com.example.myreminder.ACTION_STOP_WATCH_ALERT"
         const val NOTIFICATION_ID = 9001
-        private const val MAX_RUN_MS = 10 * 60 * 1000L
+        private const val MAX_RUN_MS = 60 * 1000L
     }
 }
