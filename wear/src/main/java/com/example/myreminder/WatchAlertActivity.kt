@@ -288,9 +288,6 @@ class WatchAlertActivity : Activity() {
             } catch (_: Exception) {
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setTurnScreenOn(false)
-        }
     }
 
     private fun sendWearMessage(path: String) {
