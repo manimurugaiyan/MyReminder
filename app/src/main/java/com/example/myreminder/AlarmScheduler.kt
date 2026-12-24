@@ -189,6 +189,14 @@ object AlertPreferences {
         prefs(context).edit().putInt(KEY_WATCH_PULSE_DURATION_SEC, seconds.coerceIn(0, 3600)).apply()
     }
 
+    /** Category the home screen opens with; null means "All reminders". */
+    fun getDefaultCategoryId(context: Context): Long? =
+        prefs(context).getLong("home_default_category", 0L).takeIf { it != 0L }
+
+    fun setDefaultCategoryId(context: Context, id: Long?) {
+        prefs(context).edit().putLong("home_default_category", id ?: 0L).apply()
+    }
+
     /** Percent of the card width that must be swiped left to move a reminder to Recycle. */
     fun getSwipeDeletePercent(context: Context): Int =
         prefs(context).getInt(KEY_SWIPE_DELETE_PERCENT, 60).coerceIn(20, 90)

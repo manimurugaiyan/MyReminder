@@ -89,44 +89,10 @@ data class ImportCandidate(
     val notes: List<String> = emptyList()
 )
 
-/** A rounded card with a heading, used to group the settings screen. */
+/** Body of one settings page; the header shows its title. */
 @Composable
 private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    var expanded by remember(title) { mutableStateOf(title == "AI screenshot import (Google Gemini)" || title == "Import log") }
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = CardWhite,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    if (expanded) "Hide" else "Select",
-                    fontSize = 12.sp,
-                    color = AccentBlue,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-            if (expanded) {
-                Spacer(modifier = Modifier.height(8.dp))
-                content()
-            }
-        }
-    }
+    SettingsPanel(content = content)
 }
 
 /** One line of the combined log: either a reminder alert or a notification-rule action. */
@@ -401,14 +367,15 @@ fun MyReminderRoot(
     val categories by remember(dao) { dao.getAllCategories() }.collectAsState(initial = emptyList())
 
     var currentScreen by remember { mutableStateOf(AppScreen.HOME) }
-    var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
+    var defaultCategoryId by remember { mutableStateOf(AlertPreferences.getDefaultCategoryId(context)) }
+    var selectedCategoryId by remember { mutableStateOf(defaultCategoryId) }
     var showCompleted by remember { mutableStateOf(false) }
     var showRecycle by remember { mutableStateOf(false) }
     var focusQuickAddTrigger by remember { mutableIntStateOf(0) }
     var homeRefreshKey by remember { mutableIntStateOf(0) }
     var showLogDialog by remember { mutableStateOf(false) }
     var showImportLogDialog by remember { mutableStateOf(false) }
-    var settingsCategory by remember { mutableStateOf("ALL") }
+    var settingsPage by remember { mutableStateOf<String?>(null) }
     val settingsListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
@@ -1319,6 +1286,10 @@ fun MyReminderRoot(
                             dao.deleteCategoryById(cat.id)
                         }
                         if (selectedCategoryId == cat.id) selectedCategoryId = null
+                        if (defaultCategoryId == cat.id) {
+                            defaultCategoryId = null
+                            AlertPreferences.setDefaultCategoryId(context, null)
+                        }
                         ReminderWidgetProvider.notifyAllWidgets(context)
                         Toast.makeText(context, "Category deleted. Reminders moved to My reminders", Toast.LENGTH_SHORT).show()
                     }
@@ -1430,6 +1401,7 @@ fun MyReminderRoot(
                 },
                 onSoundVibrationSettingsClick = {
                     syncSettingsUiFromPrefs()
+                    settingsPage = null
                     showSettingsDialog = true
                 },
                 onHelpClick = {
@@ -1794,7 +1766,7 @@ fun MyReminderRoot(
         androidx.compose.ui.window.Dialog(
             onDismissRequest = {
                 AlertPreferences.stopTestAlert()
-                showSettingsDialog = false
+                if (settingsPage != null) settingsPage = null else showSettingsDialog = false
             },
             properties = androidx.compose.ui.window.DialogProperties(
                 usePlatformDefaultWidth = false,
@@ -1803,81 +1775,48 @@ fun MyReminderRoot(
         ) {
             Surface(modifier = Modifier.fillMaxSize(), color = BgGray) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Settings",
-                            color = TextPrimary,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        var catMenuExpanded by remember { mutableStateOf(false) }
-                        val catLabels = mapOf(
-                            "ALL" to "All categories",
-                            "ALERTS" to "Alerts & Watch",
-                            "AI" to "AI & Logs",
-                            "DATA" to "Backup & Cleanup"
-                        )
-                        Box {
-                            OutlinedButton(onClick = { catMenuExpanded = true }) {
-                                Text(catLabels[settingsCategory] ?: "All", fontSize = 12.sp, color = AccentBlue)
-                            }
-                            DropdownMenu(
-                                expanded = catMenuExpanded,
-                                onDismissRequest = { catMenuExpanded = false }
-                            ) {
-                                catLabels.forEach { (k, lbl) ->
-                                    DropdownMenuItem(
-                                        text = { Text(lbl, fontSize = 13.sp) },
-                                        onClick = {
-                                            settingsCategory = k
-                                            catMenuExpanded = false
-                                        }
-                                    )
-                                }
-                            }
+                    SettingsHeader(
+                        page = settingsPage,
+                        onBack = {
+                            AlertPreferences.stopTestAlert()
+                            settingsPage = null
+                        },
+                        onDone = {
+                            AlertPreferences.stopTestAlert()
+                            showSettingsDialog = false
                         }
-                        TextButton(
-                            onClick = {
-                                AlertPreferences.stopTestAlert()
-                                showSettingsDialog = false
-                            }
-                        ) {
-                            Text("Done", color = AccentBlue, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(
-                            "ALL" to "All",
-                            "ALERTS" to "Alerts & Watch",
-                            "AI" to "AI & Logs",
-                            "DATA" to "Backup & Cleanup"
-                        ).forEach { (key, label) ->
-                            FilterChip(
-                                selected = settingsCategory == key,
-                                onClick = { settingsCategory = key },
-                                label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
-                            )
-                        }
+                    )
+                    val pageListState = if (settingsPage == null) settingsListState else key(settingsPage) {
+                        androidx.compose.foundation.lazy.rememberLazyListState()
                     }
                     LazyColumn(
-                        state = settingsListState,
+                        state = pageListState,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
+                    if (settingsPage == null) item {
+                        SettingsMenu(
+                            defaultCategoryName = when (defaultCategoryId) {
+                                null -> "All reminders"
+                                FAVORITE_CATEGORY_ID -> "Favorite"
+                                else -> categories.firstOrNull { it.id == defaultCategoryId }?.name ?: "All reminders"
+                            },
+                            onOpen = { settingsPage = it }
+                        )
+                    }
+
+                    if (settingsPage == HOME_PAGE_TITLE) item {
+                        DefaultCategoryPicker(categories, defaultCategoryId) { id ->
+                            defaultCategoryId = id
+                            selectedCategoryId = id
+                            showCompleted = false
+                            showRecycle = false
+                            AlertPreferences.setDefaultCategoryId(context, id)
+                        }
+                    }
+
+                    if (settingsPage == "Quick add") item {
                         SettingsCard("Quick add") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1910,7 +1849,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
+                    if (settingsPage == "Alert style") item {
                         SettingsCard("Alert style") {
                             Text("Alerts", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -2097,7 +2036,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
+                    if (settingsPage == "Do Not Disturb") item {
                         SettingsCard("Do Not Disturb") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2146,7 +2085,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
+                    if (settingsPage == "Galaxy Watch") item {
                         SettingsCard("Galaxy Watch") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2247,7 +2186,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
+                    if (settingsPage == "Heads-up alert") item {
                         SettingsCard("Heads-up alert") {
                             Text(
                                 "Extra early alerts before a reminder is due, so you are not alerted only at the due time. You can have several (for example 1 day before and 30 minutes before). This is the default for every reminder; change it for a single reminder in its own screen. The normal alert still comes at the due time.",
@@ -2285,7 +2224,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
+                    if (settingsPage == "Snooze and repeat") item {
                         SettingsCard("Snooze and repeat") {
                             Text("Snooze time", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -2327,7 +2266,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
+                    if (settingsPage == "Swiping") item {
                         SettingsCard("Swiping") {
                             Text("Swipe left to delete", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
                             Spacer(modifier = Modifier.height(4.dp))
@@ -2348,7 +2287,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "ALERTS") item {
+                    if (settingsPage == "Appearance") item {
                         SettingsCard("Appearance") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2387,7 +2326,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "DATA") item {
+                    if (settingsPage == "Cleanup") item {
                         SettingsCard("Cleanup") {
                             Text("Auto-Delete Completed Reminders", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AccentBlue)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -2474,7 +2413,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "AI") item {
+                    if (settingsPage == "AI screenshot import (Google Gemini)") item {
                         SettingsCard("AI screenshot import (Google Gemini)") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2610,7 +2549,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "AI") item {
+                    if (settingsPage == "Import log") item {
                         SettingsCard("Import log") {
                             Text(
                                 "Diagnostics from the latest screenshot import (Gemini batches, OCR lines, fallback reason, and parsed items).",
@@ -2627,7 +2566,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsCategory == "ALL" || settingsCategory == "AI") item {
+                    if (settingsPage == "Reminder log") item {
                         SettingsCard("Reminder log") {
                             Text(
                                 "History of reminder alerts, completions, dismissals, snoozes, and notification-rule actions.",
