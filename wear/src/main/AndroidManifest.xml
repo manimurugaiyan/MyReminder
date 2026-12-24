@@ -11,12 +11,14 @@
 
     <application
         android:allowBackup="true"
-        android:label="MyReminder">
+        android:label="MyReminder"
+        android:theme="@style/Theme.MyReminder.WatchAlert">
 
         <activity
             android:name=".WatchAlertActivity"
             android:exported="false"
             android:launchMode="singleTop"
+            android:theme="@style/Theme.MyReminder.WatchAlert"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
