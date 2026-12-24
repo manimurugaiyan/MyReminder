@@ -1,6 +1,7 @@
 package com.example.myreminder
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -59,6 +60,16 @@ class WatchAlertActivity : Activity() {
             )
         }
         window.decorView.setBackgroundColor(Color.parseColor("#0B0F17"))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            @Suppress("DEPRECATION")
+            setTaskDescription(
+                ActivityManager.TaskDescription(
+                    "Reminder",
+                    null,
+                    Color.parseColor("#0B0F17")
+                )
+            )
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         alertId = intent.getStringExtra(WearAlertProtocol.KEY_ALERT_ID)
@@ -277,8 +288,12 @@ class WatchAlertActivity : Activity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.setBackgroundColor(Color.BLACK)
         try {
-            finish()
+            finishAndRemoveTask()
         } catch (_: Exception) {
+            try {
+                finish()
+            } catch (_: Exception) {
+            }
         }
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
