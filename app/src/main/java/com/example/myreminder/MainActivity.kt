@@ -1584,63 +1584,95 @@ fun MyReminderRoot(
     }
 
     if (showImportDialog) {
+        var combineSelected by remember(importedCandidates) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
             containerColor = CardWhite,
             title = { Text("Import ${importedCandidates.size} detected reminders", color = TextPrimary) },
             text = {
-                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                    itemsIndexed(importedCandidates) { idx, item ->
-                        val checked = selectedImportIndices.contains(idx)
+                Column {
+                    if (selectedImportIndices.size >= 2) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    selectedImportIndices = if (checked) {
-                                        selectedImportIndices - idx
-                                    } else {
-                                        selectedImportIndices + idx
-                                    }
-                                }
-                                .padding(vertical = 8.dp),
+                                .clickable { combineSelected = !combineSelected }
+                                .padding(bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
-                                checked = checked,
-                                onCheckedChange = { isChecked ->
-                                    selectedImportIndices = if (isChecked) {
-                                        selectedImportIndices + idx
-                                    } else {
-                                        selectedImportIndices - idx
-                                    }
-                                }
+                                checked = combineSelected,
+                                onCheckedChange = { combineSelected = it }
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(item.title, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                                if (idx in importDuplicateIndices) {
-                                    Text("Already exists - not selected", fontSize = 12.sp, color = PastTimeOrange)
-                                }
-                                item.placeName?.let { place ->
-                                    Text("At: $place", fontSize = 12.sp, color = TextSecondary)
-                                }
-                                if (item.repeatRule.enabled) {
-                                    Text(
-                                        item.repeatRule.getSummaryText(item.triggerTimeMillis),
-                                        fontSize = 12.sp,
-                                        color = TextSecondary
-                                    )
-                                }
-                                item.triggerTimeMillis?.let { millis ->
-                                    val fmt = SimpleDateFormat("EEE, MMM d, yyyy, h:mm a", Locale.getDefault())
-                                    Text(fmt.format(Date(millis)), fontSize = 12.sp, color = AccentBlue)
-                                }
-                                if (item.repeatRule.unit != RepeatUnit.NONE) {
-                                    Text(
-                                        item.repeatRule.getSummaryText(item.triggerTimeMillis ?: System.currentTimeMillis()),
-                                        fontSize = 12.sp,
-                                        color = TextSecondary
-                                    )
+                                Text(
+                                    "Combine selected into 1 reminder",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AccentBlue,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    "Merges title, venue, earliest time & notes",
+                                    fontSize = 12.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = DividerGray, modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                    LazyColumn(modifier = Modifier.heightIn(max = 330.dp)) {
+                        itemsIndexed(importedCandidates) { idx, item ->
+                            val checked = selectedImportIndices.contains(idx)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedImportIndices = if (checked) {
+                                            selectedImportIndices - idx
+                                        } else {
+                                            selectedImportIndices + idx
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isChecked ->
+                                        selectedImportIndices = if (isChecked) {
+                                            selectedImportIndices + idx
+                                        } else {
+                                            selectedImportIndices - idx
+                                        }
+                                    }
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.title, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                                    if (idx in importDuplicateIndices) {
+                                        Text("Already exists - not selected", fontSize = 12.sp, color = PastTimeOrange)
+                                    }
+                                    item.placeName?.let { place ->
+                                        Text("At: $place", fontSize = 12.sp, color = TextSecondary)
+                                    }
+                                    if (item.repeatRule.enabled) {
+                                        Text(
+                                            item.repeatRule.getSummaryText(item.triggerTimeMillis),
+                                            fontSize = 12.sp,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                    item.triggerTimeMillis?.let { millis ->
+                                        val fmt = SimpleDateFormat("EEE, MMM d, yyyy, h:mm a", Locale.getDefault())
+                                        Text(fmt.format(Date(millis)), fontSize = 12.sp, color = AccentBlue)
+                                    }
+                                    if (item.repeatRule.unit != RepeatUnit.NONE) {
+                                        Text(
+                                            item.repeatRule.getSummaryText(item.triggerTimeMillis ?: System.currentTimeMillis()),
+                                            fontSize = 12.sp,
+                                            color = TextSecondary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1649,8 +1681,10 @@ fun MyReminderRoot(
             },
             confirmButton = {
                 TextButton(
+                    enabled = selectedImportIndices.isNotEmpty(),
                     onClick = {
                         val chosen = selectedImportIndices.sorted().mapNotNull { importedCandidates.getOrNull(it) }
+                        val shouldCombine = combineSelected && chosen.size >= 2
                         showImportDialog = false
                         scope.launch {
                             val now = System.currentTimeMillis()
@@ -1659,8 +1693,32 @@ fun MyReminderRoot(
                             val knownKeys = (activeReminders + completedReminders)
                                 .map { r -> importKey(converters, r.title, r.triggerTimeMillis, r.repeatRuleJson) }
                                 .toMutableSet()
+                            val toInsert = if (shouldCombine) {
+                                val primaryTitle = chosen.firstOrNull { !it.title.equals("Movie ticket", ignoreCase = true) }?.title
+                                    ?: chosen.first().title
+                                val extraTitles = chosen.map { it.title.trim() }
+                                    .filter { it.isNotBlank() && !it.equals(primaryTitle, ignoreCase = true) && !it.equals("Movie ticket", ignoreCase = true) }
+                                    .distinct()
+                                val mergedPlace = chosen.mapNotNull { it.placeName?.trim()?.takeIf { p -> p.isNotEmpty() } }
+                                    .firstOrNull { !it.equals(primaryTitle, ignoreCase = true) }
+                                    ?: chosen.firstNotNullOfOrNull { it.placeName }
+                                val mergedTrigger = chosen.mapNotNull { it.triggerTimeMillis }.minOrNull()
+                                val mergedRepeat = chosen.firstOrNull { it.repeatRule.enabled }?.repeatRule ?: RepeatRule()
+                                val mergedNotes = (extraTitles + chosen.flatMap { it.notes }).distinct()
+                                listOf(
+                                    chosen.first().copy(
+                                        title = primaryTitle,
+                                        placeName = mergedPlace,
+                                        triggerTimeMillis = mergedTrigger,
+                                        repeatRule = mergedRepeat,
+                                        notes = mergedNotes
+                                    )
+                                )
+                            } else {
+                                chosen
+                            }
                             withContext(Dispatchers.IO) {
-                                chosen.forEach { item ->
+                                toInsert.forEach { item ->
                                     val itemKey = importKey(converters, item.title, item.triggerTimeMillis, converters.repeatRuleToJson(item.repeatRule))
                                     if (!knownKeys.add(itemKey)) {
                                         skippedDuplicates++
@@ -1696,7 +1754,12 @@ fun MyReminderRoot(
                         }
                     }
                 ) {
-                    Text("Import (${selectedImportIndices.size})", color = AccentBlue, fontWeight = FontWeight.Bold)
+                    val label = if (combineSelected && selectedImportIndices.size >= 2) {
+                        "Combine (1)"
+                    } else {
+                        "Import (${selectedImportIndices.size})"
+                    }
+                    Text(label, color = AccentBlue, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
