@@ -740,7 +740,8 @@ object AlarmScheduler {
             rawTrigger
         }
         val now = System.currentTimeMillis()
-        if (triggerAt <= now - 60_000L) {
+        if (triggerAt < now) {
+            cancelReminder(context, reminder.id)
             return
         }
 
@@ -802,7 +803,7 @@ object AlarmScheduler {
         cancelHeadsUpAlarms(context, reminder.id)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         effectiveLeads(context, reminder).forEachIndexed { slot, lead ->
-            val headsUpAt = triggerAt - lead.toLong() * 60_000L
+            val headsUpAt = triggerAt - lead * 60_000L
             if (headsUpAt <= now + 5_000L) return@forEachIndexed
             val pending = headsUpPending(context, reminder.id, slot, lead)
             try {
