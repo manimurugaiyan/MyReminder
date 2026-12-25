@@ -5,6 +5,7 @@ object WearAlertProtocol {
     const val PATH_ALERT_DISMISS = "/myreminder/alert/dismiss"
     const val PATH_ALERT_COMPLETE = "/myreminder/alert/complete"
     const val PATH_ALERT_SNOOZE = "/myreminder/alert/snooze"
+    const val PATH_ALERT_DELETE = "/myreminder/alert/delete"
 
     const val KEY_ALERT_ID = "alert_id"
     const val KEY_TITLE = "title"

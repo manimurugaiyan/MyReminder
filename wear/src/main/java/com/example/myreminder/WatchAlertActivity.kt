@@ -101,6 +101,19 @@ class WatchAlertActivity : Activity() {
             setPadding(dp(6), 0, dp(6), dp(14))
         }
 
+        val snoozeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(44)
+            ).apply {
+                leftMargin = dp(10)
+                rightMargin = dp(10)
+                bottomMargin = dp(12)
+            }
+        }
+
         val snoozeBtn = Button(this).apply {
             text = "Snooze"
             textSize = 14f
@@ -112,12 +125,11 @@ class WatchAlertActivity : Activity() {
                 setColor(Color.parseColor("#1D4ED8"))
             }
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(44)
+                0,
+                dp(44),
+                0.7f
             ).apply {
-                leftMargin = dp(10)
-                rightMargin = dp(10)
-                bottomMargin = dp(12)
+                marginEnd = dp(8)
             }
             setOnClickListener {
                 sendWearMessage(WearAlertProtocol.PATH_ALERT_SNOOZE)
@@ -125,6 +137,29 @@ class WatchAlertActivity : Activity() {
                 closeScreen()
             }
         }
+
+        val deleteBtn = makeTrashAction(
+            contentDesc = "Delete to Recycle",
+            bgHex = "#7F1D1D",
+            tintHex = "#FEE2E2",
+            widthPx = dp(44),
+            heightPx = dp(44),
+            cornerRadiusPx = dp(22).toFloat()
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                dp(44),
+                0.3f
+            )
+            setOnClickListener {
+                sendWearMessage(WearAlertProtocol.PATH_ALERT_DELETE)
+                stopAlertService()
+                closeScreen()
+            }
+        }
+
+        snoozeRow.addView(snoozeBtn)
+        snoozeRow.addView(deleteBtn)
 
         val dualRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -191,7 +226,7 @@ class WatchAlertActivity : Activity() {
 
         content.addView(badge)
         content.addView(titleView)
-        content.addView(snoozeBtn)
+        content.addView(snoozeRow)
         content.addView(dualRow)
 
         val scrollView = ScrollView(this).apply {
@@ -243,6 +278,50 @@ class WatchAlertActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
             this.topMargin = topMargin
+        }
+    }
+
+    private fun makeTrashAction(
+        contentDesc: String,
+        bgHex: String,
+        tintHex: String,
+        widthPx: Int,
+        heightPx: Int,
+        cornerRadiusPx: Float
+    ): ImageButton {
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerRadiusPx
+            setColor(Color.parseColor(bgHex))
+        }
+        val size = minOf(widthPx, heightPx).coerceAtLeast(24)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor(tintHex)
+            style = Paint.Style.STROKE
+            strokeWidth = (size * 0.08f).coerceAtLeast(2f)
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val pad = size * 0.24f
+        // Lid & handle
+        canvas.drawLine(pad - size * 0.04f, pad + size * 0.05f, size - pad + size * 0.04f, pad + size * 0.05f, paint)
+        canvas.drawLine(size * 0.40f, pad - size * 0.03f, size * 0.60f, pad - size * 0.03f, paint)
+        // Bin body
+        val top = pad + size * 0.12f
+        val bottom = size - pad + size * 0.04f
+        canvas.drawRect(pad, top, size - pad, bottom, paint)
+        // Vertical slats
+        canvas.drawLine(size * 0.42f, top + size * 0.09f, size * 0.42f, bottom - size * 0.09f, paint)
+        canvas.drawLine(size * 0.58f, top + size * 0.09f, size * 0.58f, bottom - size * 0.09f, paint)
+
+        return ImageButton(this).apply {
+            contentDescription = contentDesc
+            background = bg
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(4, 4, 4, 4)
         }
     }
 

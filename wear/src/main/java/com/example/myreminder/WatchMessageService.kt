@@ -47,7 +47,8 @@ class WatchMessageService : WearableListenerService() {
             }
             WearAlertProtocol.PATH_ALERT_DISMISS,
             WearAlertProtocol.PATH_ALERT_COMPLETE,
-            WearAlertProtocol.PATH_ALERT_SNOOZE -> {
+            WearAlertProtocol.PATH_ALERT_SNOOZE,
+            WearAlertProtocol.PATH_ALERT_DELETE -> {
                 val alertId = String(messageEvent.data, Charsets.UTF_8)
                 val intent = Intent(this, WatchContinuousAlertService::class.java).apply {
                     action = WatchContinuousAlertService.ACTION_STOP
