@@ -69,6 +69,7 @@ object LeadTime {
 
     fun parse(csv: String?): List<Int>? {
         if (csv == null) return null
+        if (csv.trim() == "0") return emptyList()
         return csv.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 }
             .distinct().sortedDescending().take(MAX_HEADS_UP)
     }
@@ -91,6 +92,7 @@ fun LeadTimeDialog(
     var selected by remember { mutableStateOf((current ?: emptyList()).toSet()) }
     var customNumber by remember { mutableStateOf("") }
     var customUnit by remember { mutableStateOf(0) }
+    var customError by remember { mutableStateOf<String?>(null) }
     var limitMessage by remember { mutableStateOf(false) }
 
     fun toggle(minutes: Int) {
@@ -109,11 +111,14 @@ fun LeadTimeDialog(
     fun customMinutes(): Int? {
         val n = customNumber.toIntOrNull() ?: return null
         if (n <= 0) return null
-        return when (customUnit) {
-            2 -> n * 1440
-            1 -> n * 60
-            else -> n
+        val mult = when (customUnit) {
+            2 -> 1440L
+            1 -> 60L
+            else -> 1L
         }
+        val total = n.toLong() * mult
+        if (total <= 0L || total > Int.MAX_VALUE.toLong()) return null
+        return total.toInt()
     }
 
     val customEntries = selected.filter { it !in presets }.sortedDescending()
@@ -210,8 +215,17 @@ fun LeadTimeDialog(
                     OutlinedButton(
                         enabled = customMinutes() != null,
                         onClick = {
-                            customMinutes()?.let { toggle(it) }
-                            customNumber = ""
+                            val mins = customMinutes()
+                            if (mins == null) {
+                                customError = "Enter a valid number"
+                            } else if (mins !in selected && selected.size >= LeadTime.MAX_HEADS_UP) {
+                                limitMessage = true
+                                customError = null
+                            } else {
+                                customError = null
+                                toggle(mins)
+                                customNumber = ""
+                            }
                         }
                     ) {
                         Text("Add", color = AccentBlue)
@@ -222,11 +236,22 @@ fun LeadTimeDialog(
                     listOf("minutes", "hours", "days").forEachIndexed { index, label ->
                         FilterChip(
                             selected = customUnit == index,
-                            onClick = { customUnit = index },
+                            onClick = {
+                                customUnit = index
+                                customError = null
+                            },
                             label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
+                if (customError != null) {
+                    Text(
+                        text = customError!!,
+                        fontSize = 12.sp,
+                        color = PastTimeOrange,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
                 }
             }
         },
