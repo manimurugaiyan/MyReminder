@@ -69,6 +69,35 @@ class PhoneWearListenerService : WearableListenerService() {
                     }
                 }
             }
+            WearAlertProtocol.PATH_ALERT_DELETE -> {
+                stopService(Intent(this, WatchAlertService::class.java))
+                if (reminderId > 0L) {
+                    AlarmScheduler.cancelReminder(applicationContext, reminderId)
+                    AlarmScheduler.stopAlertEffects(applicationContext, reminderId)
+                    ReminderLog.markResolved(applicationContext, reminderId, ReminderLog.DISMISSED, "Deleted to recycle from watch")
+                    val nm = getSystemService(NotificationManager::class.java)
+                    nm.cancel(reminderId.toInt())
+                    serviceScope.launch {
+                        val db = ReminderDatabase.getInstance(applicationContext)
+                        val existing = db.reminderDao().getReminderById(reminderId)
+                        if (existing != null) {
+                            val now = System.currentTimeMillis()
+                            db.reminderDao().updateReminder(
+                                existing.copy(
+                                    isDeleted = true,
+                                    deletedAtMillis = now,
+                                    lastModifiedMillis = now
+                                )
+                            )
+                            ReminderWidgetProvider.notifyAllWidgets(applicationContext)
+                        }
+                    }
+                } else {
+                    alertId.toIntOrNull()?.let { id ->
+                        getSystemService(NotificationManager::class.java).cancel(id)
+                    }
+                }
+            }
         }
     }
 }
