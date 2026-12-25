@@ -849,29 +849,6 @@ fun DetailScreen(
                             textDecoration = if (reminder.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                             modifier = Modifier.weight(1f)
                         )
-                        val detailCtx = androidx.compose.ui.platform.LocalContext.current
-                        var snoozeRefresh by remember { mutableIntStateOf(0) }
-                        key(snoozeRefresh) {
-                            SnoozedUntilBadge(
-                                reminderId = reminder.id,
-                                onCancelSnooze = {
-                                    AlarmScheduler.cancelSnooze(detailCtx, reminder.id)
-                                    snoozeRefresh++
-                                }
-                            )
-                        }
-                        val snoozeUntilDetail = AlarmScheduler.getSnoozedUntil(detailCtx, reminder.id)
-                        if (snoozeUntilDetail != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    AlarmScheduler.cancelSnooze(detailCtx, reminder.id)
-                                    snoozeRefresh++
-                                },
-                                modifier = Modifier.padding(start = 4.dp)
-                            ) {
-                                Text("Cancel snooze", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
                         if (reminder.isStarred) {
                             Icon(
                                 imageVector = Icons.Default.Star,
@@ -879,6 +856,17 @@ fun DetailScreen(
                                 tint = Color(0xFFFFB300)
                             )
                         }
+                    }
+                    val detailCtx = androidx.compose.ui.platform.LocalContext.current
+                    var snoozeRefresh by remember { mutableIntStateOf(0) }
+                    key(snoozeRefresh) {
+                        SnoozedUntilBadge(
+                            reminderId = reminder.id,
+                            onCancelSnooze = {
+                                AlarmScheduler.cancelSnooze(detailCtx, reminder.id)
+                                snoozeRefresh++
+                            }
+                        )
                     }
 
                     if (checklist.isNotEmpty()) {
