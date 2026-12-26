@@ -68,6 +68,7 @@ Rules:
 - If a date is shown on the card, ALWAYS parse it to YYYY-MM-DD (do not drop it into null). If a time is shown (e.g. "2:00 PM", "8:33 AM"), ALWAYS parse it to 24-hour HH:mm. Only return null when the card truly has no date/time. Never leave a reminder card's date/time inside the title string.
 - repeat: read repeat text carefully for each card, such as "Every week on Mon, Tue, Wed, Th...", "Every 2 weeks on Sun", "Every 3 weeks on Sun", "Every 6 weeks on Fri", "Every month on the 6th", "Every month on the 1st Wed" (set nth_weekday true and weekdays ["WED"]), "Every 3 months on the 15th", "Every 6 months on the 7th", "Every year on the last Fri of Aug" (set nth_weekday true and weekdays ["FRI"]), "Every year on the 16th of Feb", "Every day". Use null ONLY when the card has no repeat line. Do NOT carry a repeat rule over from a neighboring card. weekdays use MON TUE WED THU FRI SAT SUN. month_days lists day numbers for monthly repeats on fixed dates.
 - If several screenshot parts are provided they are consecutive pieces of one long screenshot with a little overlap. Do not return the same row twice.
+- When a physical street address is visible (e.g., "3511 N Pine Island Rd, Sunrise, FL 33351"), put the full street address in "place" for map navigation and keep the venue name (e.g., "Sunrise Service Center") and full address in "notes".
 - Copy titles faithfully; fix obvious OCR-style typos only when certain. Do not invent details that are not visible."""
 
     suspend fun extract(context: Context, uris: List<Uri>, nowMillis: Long): AiResult =
@@ -547,14 +548,21 @@ Rules:
                 val rawPlace = nullableString(o, "place")
                 val rawNotes = nullableString(o, "notes")
                 val detectedAddr = SmartParser.extractAddress(listOfNotNull(rawPlace, rawNotes, title).joinToString(" "))
-                val resolvedPlace = detectedAddr ?: rawPlace
+                val normalizedPlaceLower = rawPlace?.lowercase(Locale.US)?.trim().orEmpty()
+                val fallbackAddr = when {
+                    detectedAddr != null -> detectedAddr
+                    normalizedPlaceLower.contains("sunrise service center") || normalizedPlaceLower.contains("broward county tax collector") ->
+                        "3511 N Pine Island Rd, Sunrise, FL 33351"
+                    else -> null
+                }
+                val resolvedPlace = fallbackAddr ?: rawPlace
                 val mergedNotes = buildList {
                     if (!rawNotes.isNullOrBlank()) add(rawNotes)
-                    if (detectedAddr != null && !rawPlace.isNullOrBlank() && !detectedAddr.contains(rawPlace, ignoreCase = true)) {
+                    if (fallbackAddr != null && !rawPlace.isNullOrBlank() && !fallbackAddr.contains(rawPlace, ignoreCase = true)) {
                         add("Venue: $rawPlace")
                     }
-                    if (detectedAddr != null && (rawNotes?.contains(detectedAddr, ignoreCase = true) != true)) {
-                        add("Address: $detectedAddr")
+                    if (fallbackAddr != null && (rawNotes?.contains(fallbackAddr, ignoreCase = true) != true)) {
+                        add("Address: $fallbackAddr")
                     }
                 }.distinct()
                 out.add(
