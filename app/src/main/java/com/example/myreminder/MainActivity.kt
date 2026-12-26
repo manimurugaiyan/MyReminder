@@ -2550,6 +2550,50 @@ fun MyReminderRoot(
                                         Text(if (refreshingModels) "..." else "Refresh", color = AccentBlue, fontSize = 12.sp)
                                     }
                                 }
+                                Spacer(modifier = Modifier.height(12.dp))
+                                var promptDraft by remember { mutableStateOf(AiImport.systemPrompt(context)) }
+                                Text(
+                                    "AI system prompt",
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "Edit and save the prompt sent to Gemini without rebuilding the app.",
+                                    fontSize = 12.sp,
+                                    color = TextSecondary
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = promptDraft,
+                                    onValueChange = { promptDraft = it },
+                                    minLines = 6,
+                                    maxLines = 14,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            AiImport.setSystemPrompt(context, promptDraft)
+                                            promptDraft = AiImport.systemPrompt(context)
+                                            Toast.makeText(context, "AI prompt saved", Toast.LENGTH_SHORT).show()
+                                        }
+                                    ) {
+                                        Text("Save prompt")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            AiImport.setSystemPrompt(context, AiImport.DEFAULT_SYSTEM_PROMPT)
+                                            promptDraft = AiImport.DEFAULT_SYSTEM_PROMPT
+                                            Toast.makeText(context, "Reset to default prompt", Toast.LENGTH_SHORT).show()
+                                        }
+                                    ) {
+                                        Text("Reset default")
+                                    }
+                                }
                             }
 
                         }

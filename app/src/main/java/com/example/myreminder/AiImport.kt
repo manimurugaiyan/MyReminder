@@ -54,7 +54,25 @@ object AiImport {
 
     fun isEnabled(context: Context): Boolean = isSwitchedOn(context) && apiKey(context).isNotBlank()
 
-    private const val SYSTEM_PROMPT = """You read screenshots for a reminder app and turn them into reminders.
+    fun systemPrompt(context: Context): String {
+        val custom = prefs(context).getString("gemini_system_prompt", null)?.trim()
+        return if (custom.isNullOrBlank()) DEFAULT_SYSTEM_PROMPT else custom
+    }
+
+    fun setSystemPrompt(context: Context, prompt: String) {
+        val trimmed = prompt.trim()
+        val editor = prefs(context).edit()
+        if (trimmed.isEmpty() || trimmed == DEFAULT_SYSTEM_PROMPT.trim()) {
+            editor.remove("gemini_system_prompt")
+        } else {
+            editor.putString("gemini_system_prompt", trimmed)
+        }
+        editor.apply()
+    }
+
+
+
+    const val DEFAULT_SYSTEM_PROMPT = """You read screenshots for a reminder app and turn them into reminders.
 Reply with ONLY one JSON object, no other text, in exactly this shape:
 {"reminders":[{"title":"string","date":"YYYY-MM-DD or null","time":"HH:mm (24 hour) or null","place":"string or null","notes":"string or null","repeat":null or {"unit":"minute|hour|day|week|month|year","interval":1,"weekdays":["MON","TUE"],"month_days":[1,15],"nth_weekday":false}}]}
 
@@ -113,7 +131,7 @@ Rules:
                     val body = JSONObject()
                         .put(
                             "systemInstruction",
-                            JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT)))
+                            JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt(context))))
                         )
                         .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
                         .put(
