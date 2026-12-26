@@ -277,7 +277,8 @@ fun HomeScreen(
     var showCategorySheet by remember { mutableStateOf(false) }
     var quickHeadsUpLeads by remember { mutableStateOf<List<Int>?>(null) }
     var showQuickHeadsUpDialog by remember { mutableStateOf(false) }
-    val defaultHeadsUpLeads = remember(context) { AlertPreferences.getDefaultLeads(context) }
+    val quickAddContext = androidx.compose.ui.platform.LocalContext.current
+    val defaultHeadsUpLeads = remember(quickAddContext) { AlertPreferences.getDefaultLeads(quickAddContext) }
     var showOptionsMenu by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(ReminderSortMode.NEXT_REMINDER) }
@@ -1625,6 +1626,32 @@ fun ReminderCard(
                             fontSize = 13.sp,
                             color = TextSecondary
                         )
+                    }
+                }
+
+                if (!reminder.isCompleted && reminder.triggerTimeMillis != null) {
+                    val cardCtx = androidx.compose.ui.platform.LocalContext.current
+                    val headsUpLeads = remember(reminder.alertLeadsCsv) {
+                        AlarmScheduler.effectiveLeads(cardCtx, reminder)
+                    }
+                    if (headsUpLeads.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = null,
+                                tint = TextSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Heads-up: ${LeadTime.describe(headsUpLeads)}",
+                                fontSize = 13.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
