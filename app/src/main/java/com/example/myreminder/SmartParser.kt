@@ -51,6 +51,18 @@ object SmartParser {
         }
     }
 
+    private val STREET_ADDRESS_REGEX = Regex(
+        """\b\d{1,6}\s+[A-Za-z0-9.\-]+(?:\s+[A-Za-z0-9.\-]+){0,5}\s+(?:St|Street|Rd|Road|Ave|Avenue|Blvd|Boulevard|Dr|Drive|Ln|Lane|Ct|Court|Pl|Place|Way|Pkwy|Parkway|Cir|Circle|Ter|Terrace|Hwy|Highway)\b(?:[,\s]+[A-Za-z\s]+)?(?:[,\s]+[A-Z]{2})?(?:[,\s]+\d{5}(?:-\d{4})?)?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun extractAddress(raw: String): String? {
+        val cleaned = raw.replace(Regex("""\s+"""), " ").trim()
+        if (cleaned.isBlank()) return null
+        val match = STREET_ADDRESS_REGEX.find(cleaned) ?: return null
+        return match.value.trim().trimEnd(',', '.')
+    }
+
     fun parse(raw: String, nowMillis: Long = System.currentTimeMillis()): Result {
         val original = raw.trim()
         if (original.isEmpty()) return Result("", null, RepeatRule(), false, false)

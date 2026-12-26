@@ -259,7 +259,7 @@ fun HomeScreen(
     onEmptyRecycleBinClick: () -> Unit,
     onDeleteAllCompletedClick: () -> Unit = {},
     listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
-    onQuickSave: (String, Long) -> Unit,
+    onQuickSave: (String, Long, String?) -> Unit,
     onExpandToFullEditor: (String, Boolean, Boolean, Boolean, String?, Long) -> Unit,
     onVoiceInputClick: () -> Unit = {},
     onImportScreenshotsClick: () -> Unit = {},
@@ -275,6 +275,9 @@ fun HomeScreen(
     var isSearching by remember { mutableStateOf(false) }
     var quickText by remember { mutableStateOf("") }
     var showCategorySheet by remember { mutableStateOf(false) }
+    var quickHeadsUpLeads by remember { mutableStateOf<List<Int>?>(null) }
+    var showQuickHeadsUpDialog by remember { mutableStateOf(false) }
+    val defaultHeadsUpLeads = remember(context) { AlertPreferences.getDefaultLeads(context) }
     var showOptionsMenu by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(ReminderSortMode.NEXT_REMINDER) }
@@ -727,8 +730,10 @@ fun HomeScreen(
                             IconButton(
                                 onClick = {
                                     if (quickText.isNotBlank()) {
-                                        onQuickSave(quickText, quickCategoryId)
+                                        val leadsCsv = quickHeadsUpLeads?.let { LeadTime.format(it) }
+                                        onQuickSave(quickText, quickCategoryId, leadsCsv)
                                         quickText = ""
+                                        quickHeadsUpLeads = null
                                     } else {
                                         onExpandToFullEditor("", false, false, false, null, quickCategoryId)
                                     }
@@ -776,9 +781,28 @@ fun HomeScreen(
                             IconButton(onClick = { showCategorySheet = true }) {
                                 Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Category", tint = TextSecondary)
                             }
+                            IconButton(onClick = { showQuickHeadsUpDialog = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = "Heads-up alert",
+                                    tint = if (quickHeadsUpLeads != null) AccentBlue else TextSecondary
+                                )
+                            }
                             IconButton(onClick = onVoiceInputClick) {
                                 Icon(Icons.Outlined.Mic, contentDescription = "Voice reminder", tint = AccentBlue)
                             }
+                        }
+                        if (showQuickHeadsUpDialog) {
+                            LeadTimeDialog(
+                                current = quickHeadsUpLeads,
+                                allowDefault = true,
+                                defaultLeads = defaultHeadsUpLeads,
+                                onSelect = {
+                                    quickHeadsUpLeads = it
+                                    showQuickHeadsUpDialog = false
+                                },
+                                onDismiss = { showQuickHeadsUpDialog = false }
+                            )
                         }
                     }
                 }
@@ -1601,32 +1625,6 @@ fun ReminderCard(
                             fontSize = 13.sp,
                             color = TextSecondary
                         )
-                    }
-                }
-
-                if (!reminder.isCompleted && reminder.triggerTimeMillis != null) {
-                    val cardCtx = androidx.compose.ui.platform.LocalContext.current
-                    val headsUpLeads = remember(reminder.alertLeadsCsv) {
-                        AlarmScheduler.effectiveLeads(cardCtx, reminder)
-                    }
-                    if (headsUpLeads.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Notifications,
-                                contentDescription = null,
-                                tint = TextSecondary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "Heads-up: ${LeadTime.describe(headsUpLeads)}",
-                                fontSize = 13.sp,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
                 }
             }
