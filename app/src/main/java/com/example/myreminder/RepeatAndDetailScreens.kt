@@ -849,6 +849,29 @@ fun DetailScreen(
                             textDecoration = if (reminder.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                             modifier = Modifier.weight(1f)
                         )
+                        val detailCtx = androidx.compose.ui.platform.LocalContext.current
+                        var snoozeRefresh by remember { mutableIntStateOf(0) }
+                        key(snoozeRefresh) {
+                            SnoozedUntilBadge(
+                                reminderId = reminder.id,
+                                onCancelSnooze = {
+                                    AlarmScheduler.cancelSnooze(detailCtx, reminder.id)
+                                    snoozeRefresh++
+                                }
+                            )
+                        }
+                        val snoozeUntilDetail = AlarmScheduler.getSnoozedUntil(detailCtx, reminder.id)
+                        if (snoozeUntilDetail != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    AlarmScheduler.cancelSnooze(detailCtx, reminder.id)
+                                    snoozeRefresh++
+                                },
+                                modifier = Modifier.padding(start = 4.dp)
+                            ) {
+                                Text("Cancel snooze", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                         if (reminder.isStarred) {
                             Icon(
                                 imageVector = Icons.Default.Star,
@@ -856,17 +879,6 @@ fun DetailScreen(
                                 tint = Color(0xFFFFB300)
                             )
                         }
-                    }
-                    val detailCtx = androidx.compose.ui.platform.LocalContext.current
-                    var snoozeRefresh by remember { mutableIntStateOf(0) }
-                    key(snoozeRefresh) {
-                        SnoozedUntilBadge(
-                            reminderId = reminder.id,
-                            onCancelSnooze = {
-                                AlarmScheduler.cancelSnooze(detailCtx, reminder.id)
-                                snoozeRefresh++
-                            }
-                        )
                     }
 
                     if (checklist.isNotEmpty()) {
@@ -1028,6 +1040,10 @@ fun DetailScreen(
 
                     if (reminder.triggerTimeMillis != null) {
                         val strength = AlertStrength.fromName(reminder.alertStrength)
+                        val detailCtx = androidx.compose.ui.platform.LocalContext.current
+                        val leads = remember(reminder.alertLeadsCsv) {
+                            AlarmScheduler.effectiveLeads(detailCtx, reminder)
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
@@ -1035,11 +1051,20 @@ fun DetailScreen(
                                 tint = TextSecondary
                             )
                             Spacer(modifier = Modifier.width(14.dp))
-                            Text(
-                                text = "Alert: ${strength.label}",
-                                fontSize = 15.sp,
-                                color = TextPrimary
-                            )
+                            Column {
+                                Text(
+                                    text = "Alert: ${strength.label}",
+                                    fontSize = 15.sp,
+                                    color = TextPrimary
+                                )
+                                if (leads.isNotEmpty()) {
+                                    Text(
+                                        text = "Heads-up: ${LeadTime.describe(leads)}",
+                                        fontSize = 13.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
                         }
                     }
 

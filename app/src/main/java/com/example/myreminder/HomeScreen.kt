@@ -1603,6 +1603,32 @@ fun ReminderCard(
                         )
                     }
                 }
+
+                if (!reminder.isCompleted && reminder.triggerTimeMillis != null) {
+                    val cardCtx = androidx.compose.ui.platform.LocalContext.current
+                    val headsUpLeads = remember(reminder.alertLeadsCsv) {
+                        AlarmScheduler.effectiveLeads(cardCtx, reminder)
+                    }
+                    if (headsUpLeads.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = null,
+                                tint = TextSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Heads-up: ${LeadTime.describe(headsUpLeads)}",
+                                fontSize = 13.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
 
             if (reminder.isStarred) {
