@@ -544,7 +544,6 @@ Rules:
                 val normTitle = title.lowercase(Locale.US).replace(Regex("""[^a-z0-9]+"""), " ").trim()
                 val key = "$normTitle|${trig ?: 0L}|${rep.unit}|${rep.interval}|${rep.weekDays}|${rep.monthlyMode}|${rep.specificMonthDates}"
                 if (!seen.add(key)) continue
-                out.add(
                 val rawPlace = nullableString(o, "place")
                 val rawNotes = nullableString(o, "notes")
                 val detectedAddr = SmartParser.extractAddress(listOfNotNull(rawPlace, rawNotes, title).joinToString(" "))
@@ -558,14 +557,13 @@ Rules:
                         add("Address: $detectedAddr")
                     }
                 }.distinct()
-                ImportCandidate(
-                    title = title,
-                    triggerTimeMillis = trig,
-                    repeatRule = rep,
-                    placeName = resolvedPlace,
-                    notes = mergedNotes
-                )
-                        notes = listOfNotNull(nullableString(o, "notes"))
+                out.add(
+                    ImportCandidate(
+                        title = title,
+                        triggerTimeMillis = trig,
+                        repeatRule = rep,
+                        placeName = resolvedPlace,
+                        notes = mergedNotes
                     )
                 )
             }
