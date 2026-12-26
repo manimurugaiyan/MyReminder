@@ -1654,55 +1654,95 @@ fun MyReminderRoot(
                 }
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        val chosen = selectedImportIndices.sorted().mapNotNull { importedCandidates.getOrNull(it) }
-                        showImportDialog = false
-                        scope.launch {
-                            val now = System.currentTimeMillis()
-                            var added = 0
-                            var skippedDuplicates = 0
-                            val knownKeys = (activeReminders + completedReminders)
-                                .map { r -> importKey(converters, r.title, r.triggerTimeMillis, r.repeatRuleJson) }
-                                .toMutableSet()
-                            withContext(Dispatchers.IO) {
-                                chosen.forEach { item ->
-                                    val itemKey = importKey(converters, item.title, item.triggerTimeMillis, converters.repeatRuleToJson(item.repeatRule))
-                                    if (!knownKeys.add(itemKey)) {
-                                        skippedDuplicates++
-                                        return@forEach
-                                    }
-                                    val entity = ReminderEntity(
-                                        title = item.title,
-                                        triggerTimeMillis = item.triggerTimeMillis,
-                                        repeatRuleJson = converters.repeatRuleToJson(item.repeatRule),
-                                        placeName = item.placeName,
-                                        checklistJson = if (item.notes.isEmpty()) "[]"
-                                        else converters.checklistToJson(item.notes.map { ChecklistItem(text = it) }),
-                                        categoryId = (selectedCategoryId?.takeIf { it > 0L } ?: 1L),
-                                        alertStrength = AlertPreferences.getDefaultAlertStrength(context).name,
-                                        createdAtMillis = now,
-                                        lastModifiedMillis = now
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (selectedImportIndices.size >= 2) {
+                        TextButton(
+                            onClick = {
+                                val chosen = selectedImportIndices.sorted().mapNotNull { importedCandidates.getOrNull(it) }
+                                if (chosen.size >= 2) {
+                                    val primary = chosen.first()
+                                    val combinedTitle = chosen.map { it.title.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" - ")
+                                    val combinedTrigger = chosen.firstNotNullOfOrNull { it.triggerTimeMillis }
+                                    val combinedRepeat = chosen.firstNotNullOfOrNull { it.repeatRule.takeIf { r -> r.enabled } } ?: primary.repeatRule
+                                    val combinedPlace = chosen.firstNotNullOfOrNull { it.placeName?.takeIf { p -> p.isNotBlank() } }
+                                    val combinedNotes = (chosen.flatMap { it.notes } + chosen.mapNotNull { c ->
+                                        c.placeName?.takeIf { p -> p.isNotBlank() && p != combinedPlace }?.let { "Venue: $it" }
+                                    }).distinct()
+                                    val merged = ImportCandidate(
+                                        title = combinedTitle,
+                                        triggerTimeMillis = combinedTrigger,
+                                        repeatRule = combinedRepeat,
+                                        placeName = combinedPlace,
+                                        notes = combinedNotes
                                     )
-                                    val newId = dao.insertReminder(entity)
-                                    val saved = entity.copy(id = newId)
-                                    if (saved.triggerTimeMillis != null && saved.triggerTimeMillis > now) {
-                                        AlarmScheduler.scheduleReminder(context, saved)
-                                    }
-                                    added++
+                                    val remaining = importedCandidates.filterIndexed { idx, _ -> idx !in selectedImportIndices } + merged
+                                    importedCandidates = remaining
+                                    selectedImportIndices = setOf(remaining.lastIndex)
                                 }
                             }
-                            ReminderWidgetProvider.notifyAllWidgets(context)
-                            val importMsg = if (skippedDuplicates > 0) {
-                                "Imported $added reminders ($skippedDuplicates duplicates skipped)"
-                            } else {
-                                "Imported $added reminders"
-                            }
-                            Toast.makeText(context, importMsg, Toast.LENGTH_SHORT).show()
+                        ) {
+                            Text("Combine (${selectedImportIndices.size})", color = AccentBlue, fontWeight = FontWeight.Medium)
                         }
                     }
-                ) {
-                    Text("Import (${selectedImportIndices.size})", color = AccentBlue, fontWeight = FontWeight.Bold)
+                    TextButton(
+                        enabled = selectedImportIndices.isNotEmpty(),
+                        onClick = {
+                            val chosen = selectedImportIndices.sorted().mapNotNull { importedCandidates.getOrNull(it) }
+                            showImportDialog = false
+                            scope.launch {
+                                val now = System.currentTimeMillis()
+                                var added = 0
+                                var skippedDuplicates = 0
+                                val knownKeys = (activeReminders + completedReminders)
+                                    .map { r -> importKey(converters, r.title, r.triggerTimeMillis, r.repeatRuleJson) }
+                                    .toMutableSet()
+                                withContext(Dispatchers.IO) {
+                                    chosen.forEach { item ->
+                                        val itemKey = importKey(converters, item.title, item.triggerTimeMillis, converters.repeatRuleToJson(item.repeatRule))
+                                        if (!knownKeys.add(itemKey)) {
+                                            skippedDuplicates++
+                                            return@forEach
+                                        }
+                                        val combinedTextForAddr = (listOfNotNull(item.title, item.placeName) + item.notes).joinToString(" ")
+                                        val detectedAddr = SmartParser.extractAddress(combinedTextForAddr)
+                                        val resolvedPlace = detectedAddr ?: item.placeName
+                                        val noteItems = (item.notes + listOfNotNull(
+                                            item.placeName?.takeIf { detectedAddr != null && !detectedAddr.contains(it, ignoreCase = true) }?.let { "Venue: $it" },
+                                            detectedAddr?.let { "Address: $it" }
+                                        )).distinct()
+                                        val entity = ReminderEntity(
+                                            title = item.title,
+                                            triggerTimeMillis = item.triggerTimeMillis,
+                                            repeatRuleJson = converters.repeatRuleToJson(item.repeatRule),
+                                            placeName = resolvedPlace,
+                                            checklistJson = if (noteItems.isEmpty()) "[]"
+                                            else converters.checklistToJson(noteItems.map { ChecklistItem(text = it) }),
+                                            categoryId = (selectedCategoryId?.takeIf { it > 0L } ?: 1L),
+                                            alertStrength = AlertPreferences.getDefaultAlertStrength(context).name,
+                                            createdAtMillis = now,
+                                            lastModifiedMillis = now
+                                        )
+                                        val newId = dao.insertReminder(entity)
+                                        val saved = entity.copy(id = newId)
+                                        if (saved.triggerTimeMillis != null && saved.triggerTimeMillis > now) {
+                                            AlarmScheduler.scheduleReminder(context, saved)
+                                        }
+                                        added++
+                                    }
+                                }
+                                ReminderWidgetProvider.notifyAllWidgets(context)
+                                val importMsg = when {
+                                    added == 0 && skippedDuplicates > 0 -> "Skipped $skippedDuplicates duplicate reminder(s)"
+                                    skippedDuplicates > 0 -> "Imported $added reminder(s), skipped $skippedDuplicates duplicate(s)"
+                                    added == 1 -> "Imported 1 reminder"
+                                    else -> "Imported $added reminders"
+                                }
+                                Toast.makeText(context, importMsg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    ) {
+                        Text("Import (${selectedImportIndices.size})", color = AccentBlue, fontWeight = FontWeight.Bold)
+                    }
                 }
             },
             dismissButton = {
