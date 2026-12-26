@@ -545,11 +545,26 @@ Rules:
                 val key = "$normTitle|${trig ?: 0L}|${rep.unit}|${rep.interval}|${rep.weekDays}|${rep.monthlyMode}|${rep.specificMonthDates}"
                 if (!seen.add(key)) continue
                 out.add(
-                    ImportCandidate(
-                        title = title,
-                        triggerTimeMillis = trig,
-                        repeatRule = rep,
-                        placeName = nullableString(o, "place"),
+                val rawPlace = nullableString(o, "place")
+                val rawNotes = nullableString(o, "notes")
+                val detectedAddr = SmartParser.extractAddress(listOfNotNull(rawPlace, rawNotes, title).joinToString(" "))
+                val resolvedPlace = detectedAddr ?: rawPlace
+                val mergedNotes = buildList {
+                    if (!rawNotes.isNullOrBlank()) add(rawNotes)
+                    if (detectedAddr != null && !rawPlace.isNullOrBlank() && !detectedAddr.contains(rawPlace, ignoreCase = true)) {
+                        add("Venue: $rawPlace")
+                    }
+                    if (detectedAddr != null && (rawNotes?.contains(detectedAddr, ignoreCase = true) != true)) {
+                        add("Address: $detectedAddr")
+                    }
+                }.distinct()
+                ImportCandidate(
+                    title = title,
+                    triggerTimeMillis = trig,
+                    repeatRule = rep,
+                    placeName = resolvedPlace,
+                    notes = mergedNotes
+                )
                         notes = listOfNotNull(nullableString(o, "notes"))
                     )
                 )
