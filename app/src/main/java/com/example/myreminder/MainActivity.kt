@@ -2467,7 +2467,7 @@ fun MyReminderRoot(
                         }
                     }
 
-                    if (settingsPage == "Cleanup") item {
+                    if (settingsPage == "Backup") item {
                         SettingsCard("Backup") {
                             AutoBackupSettings(backupSettingsRefresh) { pickBackupFolderLauncher.launch(null) }
                         }

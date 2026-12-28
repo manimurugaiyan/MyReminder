@@ -39,7 +39,8 @@ private val settingsGroups = listOf(
         SettingsEntry("Galaxy Watch", "Watch vibration and repeat", Icons.Outlined.Watch)
     ),
     "Data and AI" to listOf(
-        SettingsEntry("Cleanup", "Backup and retention", Icons.Outlined.DeleteSweep),
+        SettingsEntry("Backup", "Scheduled backup and folder", Icons.Outlined.Backup),
+        SettingsEntry("Cleanup", "Retention and duplicates", Icons.Outlined.DeleteSweep),
         SettingsEntry("AI screenshot import (Google Gemini)", "API key and model", Icons.Outlined.AutoAwesome),
         SettingsEntry("Import log", "Screenshot import diagnostics", Icons.Outlined.Description),
         SettingsEntry("Reminder log", "Alert history", Icons.Outlined.History)
