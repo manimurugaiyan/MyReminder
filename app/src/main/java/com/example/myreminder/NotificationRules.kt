@@ -1,5 +1,6 @@
 package com.example.myreminder
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -40,13 +41,6 @@ data class NotificationRule(
     val lastTriggeredMillis: Long = 0L,
     val triggerCount: Int = 0
 )
-
-/** The apps a rule listens to. Several apps are stored in packageName separated by commas; empty means any app. */
-val NotificationRule.packageList: List<String>
-    get() = packageName.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-
-fun NotificationRule.appliesTo(pkg: String): Boolean =
-    packageList.isEmpty() || packageList.any { it.equals(pkg, ignoreCase = true) }
 
 data class InstalledAppOption(
     val packageName: String,
@@ -144,34 +138,84 @@ object NotificationRuleStore {
 }
 
 /**
- * Remembers which reminder a rule last created, and how many source alerts it has collected,
- * so later alerts from the same rule are added to that reminder as notes instead of making duplicates.
+ * Tracks individual incoming notifications that have already been processed so that:
+ * 1. Existing unread notifications sitting in the shade are NOT re-processed when updated or re-posted.
+ * 2. Every NEW incoming notification (even seconds apart from the same app, e.g., Outlook or Messages)
+ *    IS processed immediately without waiting for a rule-wide cooldown.
  */
-object RuleReminderLinks {
-    private const val PREFS = "myreminder_rule_links"
+object ProcessedNotificationStore {
+    private const val PREFS_NAME = "myreminder_processed_notifications"
+    private const val KEY_ENTRIES = "processed_fingerprints_v1"
+    private const val MAX_ENTRIES = 250
 
-    private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val lock = Any()
 
-    fun reminderId(context: Context, ruleId: String): Long = prefs(context).getLong("rid_$ruleId", 0L)
-
-    fun alertCount(context: Context, ruleId: String): Int = prefs(context).getInt("count_$ruleId", 0)
-
-    fun startNew(context: Context, ruleId: String, reminderId: Long) {
-        prefs(context).edit().putLong("rid_$ruleId", reminderId).putInt("count_$ruleId", 1).apply()
+    fun buildFingerprint(
+        ruleId: String,
+        packageName: String,
+        notificationKey: String,
+        postTime: Long,
+        title: String,
+        text: String
+    ): String {
+        val normPkg = packageName.trim().lowercase(Locale.getDefault())
+        val normKey = notificationKey.trim()
+        val normTitle = title.trim()
+        val normText = text.trim()
+        return "$ruleId|$normPkg|$normKey|$postTime|${normTitle.hashCode()}|${normText.hashCode()}"
     }
 
-    /** Counts one more source alert and returns its number. */
-    fun nextAlertNumber(context: Context, ruleId: String): Int {
-        val next = alertCount(context, ruleId) + 1
-        prefs(context).edit().putInt("count_$ruleId", next).apply()
-        return next
+    fun hasProcessed(context: Context, fingerprint: String): Boolean {
+        synchronized(lock) {
+            return loadList(context).contains(fingerprint)
+        }
     }
 
-    fun noteLine(number: Int, whenMillis: Long, appLabel: String, title: String, text: String): String {
-        val time = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(whenMillis))
-        val detail = listOf(title.trim(), text.trim().replace('\n', ' ')).filter { it.isNotEmpty() }.joinToString(" - ").take(140)
-        return "[#$number] $time - $appLabel: $detail"
+    fun markProcessed(context: Context, fingerprint: String) {
+        synchronized(lock) {
+            val current = loadList(context).toMutableList()
+            current.remove(fingerprint)
+            current.add(fingerprint)
+            val trimmed = if (current.size > MAX_ENTRIES) {
+                current.takeLast(MAX_ENTRIES)
+            } else {
+                current
+            }
+            val arr = JSONArray()
+            trimmed.forEach { arr.put(it) }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_ENTRIES, arr.toString())
+                .apply()
+        }
+    }
+
+    fun clearForNotificationKey(context: Context, packageName: String, notificationKey: String) {
+        if (notificationKey.isBlank()) return
+        synchronized(lock) {
+            val normPkg = packageName.trim().lowercase(Locale.getDefault())
+            val token = "|$normPkg|$notificationKey|"
+            val filtered = loadList(context).filterNot { it.contains(token) }
+            val arr = JSONArray()
+            filtered.forEach { arr.put(it) }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_ENTRIES, arr.toString())
+                .apply()
+        }
+    }
+
+    private fun loadList(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ENTRIES, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optString(i).takeIf { it.isNotBlank() }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 }
 
@@ -243,7 +287,7 @@ object NotificationRuleEngine {
         text: String = ""
     ): Boolean {
         if (!rule.enabled) return false
-        if (!rule.appliesTo(packageName)) {
+        if (rule.packageName.isNotBlank() && !rule.packageName.equals(packageName, ignoreCase = true)) {
             return false
         }
         val combined = "$title $text".lowercase(Locale.getDefault()).trim()
@@ -293,7 +337,7 @@ object NotificationRuleEngine {
         title: String,
         text: String = "",
         now: Long = System.currentTimeMillis()
-    ): Long {
+    ) {
         val db = ReminderDatabase.getInstance(context)
         val dao = db.reminderDao()
         val converters = Converters()
@@ -319,14 +363,10 @@ object NotificationRuleEngine {
             placeName = resolvedAppName,
             categoryId = 1L,
             alertStrength = rule.alertStrength,
-            checklistJson = converters.checklistToJson(
-                listOf(ChecklistItem(text = RuleReminderLinks.noteLine(1, now, resolvedAppName, title, text)))
-            ),
             createdAtMillis = now,
             lastModifiedMillis = now
         )
         val newId = dao.insertReminder(entity)
-        RuleReminderLinks.startNew(context, rule.id, newId)
         val saved = entity.copy(id = newId)
         AlarmScheduler.scheduleReminder(context, saved)
         ReminderWidgetProvider.notifyAllWidgets(context)
@@ -338,7 +378,6 @@ object NotificationRuleEngine {
             sourceAppName = resolvedAppName,
             receivedAtMillis = now
         )
-        return newId
     }
 
     fun createReminder(
@@ -363,13 +402,24 @@ object NotificationRuleEngine {
         }
     }
 
-    fun handle(context: Context, sbn: StatusBarNotification?) {
-        if (sbn == null) return
-        val pkg = sbn.packageName ?: return
-        if (pkg == context.packageName) return
-        if (sbn.isOngoing) return
+    fun shouldIgnoreNotification(context: Context, sbn: StatusBarNotification?): Boolean {
+        if (sbn == null) return true
+        val pkg = sbn.packageName ?: return true
+        if (pkg == context.packageName) return true
+        if (sbn.isOngoing) return true
+        val notif = sbn.notification ?: return true
+        // Skip Android group summary container notifications (e.g., "3 new messages" in Outlook/Messages)
+        // because each individual child notification is posted separately with its actual subject/body.
+        if ((notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return true
+        return false
+    }
 
-        val extras = sbn.notification?.extras ?: return
+    fun handle(context: Context, sbn: StatusBarNotification?) {
+        if (shouldIgnoreNotification(context, sbn)) return
+        val nonNullSbn = sbn ?: return
+        val pkg = nonNullSbn.packageName ?: return
+
+        val extras = nonNullSbn.notification?.extras ?: return
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
         val text = (extras.getCharSequence("android.bigText")
             ?: extras.getCharSequence("android.text")
@@ -382,21 +432,8 @@ object NotificationRuleEngine {
             context.packageManager.getApplicationLabel(ai)?.toString()?.trim().orEmpty()
         }.getOrDefault("")
 
-        val now = if (sbn.postTime > 0L) sbn.postTime else System.currentTimeMillis()
-        val notification = sbn.notification
-        val isGroupSummary = notification != null &&
-            (notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY) != 0
-        val notificationKey = sbn.key ?: ""
-        val sourceInfo = buildString {
-            append("posted ").append(SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(now)))
-            append(" | id=").append(sbn.id)
-            append(" | key=").append(notificationKey.takeLast(44))
-            notification?.channelId?.let { append(" | channel=").append(it) }
-            append(" | profile=").append(sbn.user?.toString() ?: "?")
-            notification?.group?.let { append(" | group=").append(it.takeLast(20)) }
-            if (isGroupSummary) append(" | GROUP SUMMARY")
-            if (text.isNotBlank()) append(" | text: ").append(text.replace('\n', ' ').take(70))
-        }
+        val now = if (nonNullSbn.postTime > 0L) nonNullSbn.postTime else System.currentTimeMillis()
+        val notifKey = nonNullSbn.key ?: "${nonNullSbn.id}:${nonNullSbn.tag.orEmpty()}"
 
         runBlocking(Dispatchers.IO) {
             processNotificationSuspend(
@@ -406,39 +443,8 @@ object NotificationRuleEngine {
                 text = text,
                 resolvedAppLabel = resolvedAppLabel,
                 now = now,
-                notificationKey = notificationKey,
-                isGroupSummary = isGroupSummary,
-                sourceInfo = sourceInfo
+                notificationKey = notifKey
             )
-        }
-    }
-
-    /** Notifications already handled, by key, so an updated notification with the same words is not counted again. */
-    private val seenNotifications = object : LinkedHashMap<String, Pair<Int, Long>>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Int, Long>>?): Boolean =
-            size > 200
-    }
-
-    private val recentTexts = HashMap<String, Long>()
-
-    /** Same app, same words, within 30 seconds: one real alert that the app posted twice. */
-    private fun isSameTextJustSeen(pkg: String, title: String, text: String, now: Long): Boolean {
-        val key = pkg + "|" + (title.trim() + "\u0000" + text.trim()).hashCode()
-        synchronized(recentTexts) {
-            val previous = recentTexts[key]
-            recentTexts[key] = now
-            if (recentTexts.size > 200) recentTexts.entries.removeAll { now - it.value > 60_000L }
-            return previous != null && now - previous < 30_000L
-        }
-    }
-
-    private fun isUnchangedRepeat(key: String, title: String, text: String, now: Long): Boolean {
-        if (key.isBlank()) return false
-        val hash = (title.trim() + "\u0000" + text.trim()).hashCode()
-        synchronized(seenNotifications) {
-            val previous = seenNotifications[key]
-            seenNotifications[key] = hash to now
-            return previous != null && previous.first == hash && now - previous.second < 6 * 3_600_000L
         }
     }
 
@@ -449,102 +455,43 @@ object NotificationRuleEngine {
         text: String = "",
         resolvedAppLabel: String,
         now: Long = System.currentTimeMillis(),
-        notificationKey: String = "",
-        isGroupSummary: Boolean = false,
-        sourceInfo: String = ""
+        notificationKey: String = ""
     ) {
         val rules = NotificationRuleStore.load(context)
         if (rules.isEmpty()) return
 
-        val repeatOfSameNotification = isUnchangedRepeat(notificationKey, title, text, now)
-
         var changed = false
         val updatedRules = rules.map { rule ->
-            val samePackage = rule.enabled && rule.packageList.isNotEmpty() && rule.appliesTo(pkg)
             if (!matches(rule, pkg, title, text)) {
-                // Only record misses for rules tied to this app, so the log shows why a rule did not fire.
-                if (samePackage) {
-                    RuleLog.record(
-                        context, rule.name, pkg, title, RuleLog.NOT_MATCHED,
-                        "Keywords did not match", sourceInfo = sourceInfo
-                    )
-                }
-                rule
-            } else if (isGroupSummary) {
-                RuleLog.record(
-                    context, rule.name, pkg, title, RuleLog.SKIPPED_SUMMARY,
-                    "Matched, but this is the app's group summary notification, not a new message",
-                    sourceInfo = sourceInfo
-                )
-                rule
-            } else if (repeatOfSameNotification) {
-                RuleLog.record(
-                    context, rule.name, pkg, title, RuleLog.SKIPPED_UPDATE,
-                    "Matched, but this same notification was already handled and only updated",
-                    sourceInfo = sourceInfo
-                )
-                rule
-            } else if (isSameTextJustSeen(pkg, title, text, now)) {
-                RuleLog.record(
-                    context, rule.name, pkg, title, RuleLog.SKIPPED_DUPLICATE,
-                    "Matched, but the same text arrived a few seconds ago",
-                    sourceInfo = sourceInfo
-                )
                 rule
             } else {
-                try {
-                    val dao = ReminderDatabase.getInstance(context).reminderDao()
-                    val label = resolvedAppLabel.ifBlank { rule.appLabel }.ifBlank { pkg }
-                    val linkedId = RuleReminderLinks.reminderId(context, rule.id)
-                    val live = if (linkedId > 0L) dao.getReminderById(linkedId) else null
-                    if (live != null && !live.isDeleted && !live.isCompleted) {
-                        // An open reminder from this rule exists: add this alert to it as a numbered note.
-                        val number = RuleReminderLinks.nextAlertNumber(context, rule.id)
-                        val converters = Converters()
-                        val items = live.getChecklistItems() +
-                            ChecklistItem(text = RuleReminderLinks.noteLine(number, now, label, title, text))
-                        dao.updateReminder(
-                            live.copy(
-                                checklistJson = converters.checklistToJson(items),
-                                lastModifiedMillis = System.currentTimeMillis()
-                            )
-                        )
-                        ReminderWidgetProvider.notifyAllWidgets(context)
-                        RuleLog.record(
-                            context, rule.name, pkg, title, RuleLog.APPENDED,
-                            "Added as alert #$number to the open reminder \"${live.title}\"",
-                            reminderId = live.id,
-                            sourceInfo = sourceInfo
-                        )
-                    } else {
-                        val newId = createReminderSuspend(
-                            context = context,
-                            rule = rule,
-                            packageName = pkg,
-                            appLabel = label,
-                            title = title,
-                            text = text,
-                            now = now
-                        )
-                        RuleLog.record(
-                            context, rule.name, pkg, title, RuleLog.CREATED,
-                            "Created: " + formatTitle(rule, label, title, text),
-                            reminderId = newId,
-                            sourceInfo = sourceInfo
-                        )
-                    }
+                val fingerprint = ProcessedNotificationStore.buildFingerprint(
+                    ruleId = rule.id,
+                    packageName = pkg,
+                    notificationKey = notificationKey,
+                    postTime = now,
+                    title = title,
+                    text = text
+                )
+                if (ProcessedNotificationStore.hasProcessed(context, fingerprint)) {
+                    // Already processed this exact unread notification; skip duplicate trigger.
+                    rule
+                } else {
+                    ProcessedNotificationStore.markProcessed(context, fingerprint)
+                    createReminderSuspend(
+                        context = context,
+                        rule = rule,
+                        packageName = pkg,
+                        appLabel = resolvedAppLabel.ifBlank { rule.appLabel },
+                        title = title,
+                        text = text,
+                        now = now
+                    )
                     changed = true
                     rule.copy(
                         lastTriggeredMillis = now,
                         triggerCount = rule.triggerCount + 1
                     )
-                } catch (e: Exception) {
-                    RuleLog.record(
-                        context, rule.name, pkg, title, RuleLog.ERROR,
-                        e.localizedMessage ?: "Could not create the reminder",
-                        sourceInfo = sourceInfo
-                    )
-                    rule
                 }
             }
         }
@@ -558,12 +505,11 @@ class IncomingNotificationListener : NotificationListenerService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null) return
-        val pkg = sbn.packageName ?: return
-        if (pkg == applicationContext.packageName) return
-        if (sbn.isOngoing) return
+        if (NotificationRuleEngine.shouldIgnoreNotification(applicationContext, sbn)) return
+        val nonNullSbn = sbn ?: return
+        val pkg = nonNullSbn.packageName ?: return
 
-        val extras = sbn.notification?.extras ?: return
+        val extras = nonNullSbn.notification?.extras ?: return
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
         val text = (extras.getCharSequence("android.bigText")
             ?: extras.getCharSequence("android.text")
@@ -576,7 +522,8 @@ class IncomingNotificationListener : NotificationListenerService() {
             packageManager.getApplicationLabel(ai)?.toString()?.trim().orEmpty()
         }.getOrDefault("")
 
-        val now = if (sbn.postTime > 0L) sbn.postTime else System.currentTimeMillis()
+        val now = if (nonNullSbn.postTime > 0L) nonNullSbn.postTime else System.currentTimeMillis()
+        val notifKey = nonNullSbn.key ?: "${nonNullSbn.id}:${nonNullSbn.tag.orEmpty()}"
 
         serviceScope.launch {
             NotificationRuleEngine.processNotificationSuspend(
@@ -585,8 +532,19 @@ class IncomingNotificationListener : NotificationListenerService() {
                 title = title,
                 text = text,
                 resolvedAppLabel = resolvedAppLabel,
-                now = now
+                now = now,
+                notificationKey = notifKey
             )
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        val nonNullSbn = sbn ?: return
+        val pkg = nonNullSbn.packageName ?: return
+        if (pkg == applicationContext.packageName) return
+        val notifKey = nonNullSbn.key ?: "${nonNullSbn.id}:${nonNullSbn.tag.orEmpty()}"
+        serviceScope.launch {
+            ProcessedNotificationStore.clearForNotificationKey(applicationContext, pkg, notifKey)
         }
     }
 }
