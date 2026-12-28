@@ -1631,6 +1631,19 @@ fun ReminderCard(
 
                 if (!reminder.isCompleted && reminder.triggerTimeMillis != null) {
                     val cardCtx = androidx.compose.ui.platform.LocalContext.current
+                    if (reminder.bypassDnd) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = null,
+                                tint = TextSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(text = "Skip Do Not Disturb", fontSize = 13.sp, color = TextSecondary, maxLines = 1)
+                        }
+                    }
                     val headsUpLeads = remember(reminder.alertLeadsCsv) {
                         AlarmScheduler.effectiveLeads(cardCtx, reminder)
                     }

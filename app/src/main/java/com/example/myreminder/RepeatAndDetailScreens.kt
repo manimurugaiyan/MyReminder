@@ -1057,6 +1057,9 @@ fun DetailScreen(
                                     fontSize = 15.sp,
                                     color = TextPrimary
                                 )
+                                if (reminder.bypassDnd) {
+                                    Text(text = "Skip Do Not Disturb", fontSize = 13.sp, color = TextSecondary)
+                                }
                                 if (leads.isNotEmpty()) {
                                     Text(
                                         text = "Heads-up: ${LeadTime.describe(leads)}",
