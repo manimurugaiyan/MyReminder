@@ -2467,6 +2467,12 @@ fun MyReminderRoot(
                         }
                     }
 
+                    if (settingsPage == "Cleanup") item {
+                        SettingsCard("Backup") {
+                            AutoBackupSettings(backupSettingsRefresh) { pickBackupFolderLauncher.launch(null) }
+                        }
+                    }
+
                     if (settingsPage == "AI screenshot import (Google Gemini)") item {
                         SettingsCard("AI screenshot import (Google Gemini)") {
                             Row(
