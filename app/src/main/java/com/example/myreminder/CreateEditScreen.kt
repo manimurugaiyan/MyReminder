@@ -55,6 +55,8 @@ fun CreateEditScreen(
     onCategorySelect: (Long) -> Unit,
     alertStrength: AlertStrength,
     onAlertStrengthChange: (AlertStrength) -> Unit,
+    bypassDnd: Boolean = false,
+    onBypassDndChange: (Boolean) -> Unit = {},
     alertLeads: List<Int>? = null,
     defaultLeads: List<Int> = emptyList(),
     onAlertLeadsChange: (List<Int>?) -> Unit = {},
@@ -732,6 +734,31 @@ fun CreateEditScreen(
                         fontSize = 17.sp,
                         color = TextPrimary
                     )
+                }
+                HorizontalDivider(color = DividerGray)
+
+                val toggleBypass = {
+                    val enable = !bypassDnd
+                    onBypassDndChange(enable)
+                    if (enable && !AlarmScheduler.hasDndAccess(context)) {
+                        context.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { toggleBypass() }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.Checkbox(checked = bypassDnd, onCheckedChange = { toggleBypass() })
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(text = "Skip Do Not Disturb", fontSize = 17.sp, color = TextPrimary)
+                        Text(text = "Ring and vibrate like an alarm", fontSize = 12.sp, color = TextSecondary)
+                    }
                 }
                 HorizontalDivider(color = DividerGray)
 

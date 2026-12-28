@@ -544,6 +544,12 @@ object AlarmScheduler {
     const val CHANNEL_ALARM_BYPASS_DND = "reminder_alarm_bypass_dnd"
     const val CHANNEL_ID_SILENT = "reminder_snooze_silent"
 
+    fun bypassChannelId(context: Context): String {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val suffix = if (nm.isNotificationPolicyAccessGranted) "_dnd" else ""
+        return channelIdFor(context, CHANNEL_ALARM_BYPASS_DND) + suffix
+    }
+
     fun channelIdFor(context: Context, base: String): String =
         "${base}_${AlertPreferences.getChannelSignature(context)}"
 
@@ -607,7 +613,7 @@ object AlarmScheduler {
         val mediumId = channelIdFor(context, CHANNEL_MEDIUM)
         val strongId = channelIdFor(context, CHANNEL_STRONG)
         val pulseId = channelIdFor(context, CHANNEL_WATCH_PULSE)
-        val bypassId = channelIdFor(context, CHANNEL_ALARM_BYPASS_DND)
+        val bypassId = bypassChannelId(context)
 
         val light = NotificationChannel(
             lightId,
@@ -733,6 +739,12 @@ object AlarmScheduler {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
         return nm.isNotificationPolicyAccessGranted
     }
+
+    private fun bypassPrefs(context: Context) =
+        context.getSharedPreferences("dnd_bypass", Context.MODE_PRIVATE)
+
+    fun isBypassReminder(context: Context, reminderId: Long): Boolean =
+        bypassPrefs(context).getBoolean("id_$reminderId", false)
 
     /** Do Not Disturb as far as this app is concerned: always false when the user chose to ignore it. */
     fun isDoNotDisturbActive(context: Context): Boolean {
@@ -1079,6 +1091,7 @@ object AlarmScheduler {
     fun postReminderNotification(context: Context, reminder: ReminderEntity, isPulseRepost: Boolean = false) {
         ensureChannels(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        bypassPrefs(context).edit().putBoolean("id_${reminder.id}", reminder.bypassDnd).apply()
         val dndActive = isDoNotDisturbActive(context)
         val suppressForDnd = dndActive && !reminder.bypassDnd
 
@@ -1094,7 +1107,7 @@ object AlarmScheduler {
         val channelId = if (isPulseRepost) {
             channelIdFor(context, CHANNEL_WATCH_PULSE)
         } else if (reminder.bypassDnd) {
-            channelIdFor(context, CHANNEL_ALARM_BYPASS_DND)
+            bypassChannelId(context)
         } else {
             when (strength) {
                 AlertStrength.LIGHT -> channelIdFor(context, CHANNEL_LIGHT)
@@ -1243,7 +1256,7 @@ object AlarmScheduler {
             repostInProgress = false
         }
 
-        if (!suppressForDnd && strength == AlertStrength.STRONG && !isPulseRepost) {
+        if (!suppressForDnd && (strength == AlertStrength.STRONG || reminder.bypassDnd) && !isPulseRepost) {
             startAlertEffects(context, reminder.id, reminder.bypassDnd)
         }
         // Do Not Disturb is respected: no watch repeats are started while it is on.
@@ -1279,7 +1292,7 @@ object AlarmScheduler {
             override fun run() {
                 if (activePulseReminderId != reminderId) return
                 if (!shouldContinueWatchPulse(appContext, reminderId)) return
-                triggerWatchPulseVibration(appContext)
+                triggerWatchPulseVibration(appContext, isBypassReminder(appContext, reminderId))
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val rem = ReminderDatabase.getInstance(appContext).reminderDao().getReminderById(reminderId)
@@ -1312,7 +1325,7 @@ object AlarmScheduler {
     }
 
     private fun scheduleNextWatchPulseAlarm(context: Context, reminderId: Long) {
-        if (isDoNotDisturbActive(context) || !AlertPreferences.isWatchPulseEnabled(context)) return
+        if ((!isBypassReminder(context, reminderId) && isDoNotDisturbActive(context)) || !AlertPreferences.isWatchPulseEnabled(context)) return
         if (pulsePrefs(context).getLong("start_$reminderId", 0L) == 0L) return
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val nextPulseAt = System.currentTimeMillis() + AlertPreferences.getWatchPulseIntervalSec(context) * 1000L
@@ -1377,7 +1390,7 @@ object AlarmScheduler {
             stopWatchPulse(context, reminderId, "watch repeats are turned off")
             return false
         }
-        if (!bypassDnd && isDoNotDisturbActive(context)) {
+        if (!bypassDnd && !isBypassReminder(context, reminderId) && isDoNotDisturbActive(context)) {
             stopWatchPulse(context, reminderId, "Do Not Disturb is on")
             return false
         }
@@ -1441,7 +1454,7 @@ object AlarmScheduler {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val ringerMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
 
-        if (ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+        if (bypassDnd || ringerMode == AudioManager.RINGER_MODE_NORMAL) {
             val uri = AlertPreferences.getRingtoneUri(context)
             if (uri != null) {
                 try {
@@ -1471,13 +1484,19 @@ object AlarmScheduler {
             }
         }
 
-        if (ringerMode != AudioManager.RINGER_MODE_SILENT) {
+        if (bypassDnd || ringerMode != AudioManager.RINGER_MODE_SILENT) {
             val pattern = AlertPreferences.getVibrationPattern(context)
             if (pattern != null) {
                 val vib = AlertPreferences.getVibrator(context)
                 activeVibrator = vib
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vib?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                    val effect = VibrationEffect.createWaveform(pattern, 0)
+                    if (bypassDnd) {
+                        @Suppress("DEPRECATION")
+                        vib?.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+                    } else {
+                        vib?.vibrate(effect)
+                    }
                 } else {
                     @Suppress("DEPRECATION")
                     vib?.vibrate(pattern, 0)
@@ -1496,7 +1515,7 @@ object AlarmScheduler {
         watchdogHandler.postDelayed(object : Runnable {
             override fun run() {
                 if (activeAlertReminderId != reminderId) return
-                if (isDoNotDisturbActive(appContext)) {
+                if (!isBypassReminder(appContext, reminderId) && isDoNotDisturbActive(appContext)) {
                     stopAlertEffects(appContext, reminderId, cancelNotification = false, stopPulse = false)
                     return
                 }

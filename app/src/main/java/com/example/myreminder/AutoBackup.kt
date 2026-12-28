@@ -119,6 +119,7 @@ object AutoBackup {
                     put("placeName", item.placeName ?: JSONObject.NULL)
                     put("categoryId", item.categoryId)
                     put("alertStrength", item.alertStrength)
+                    put("bypassDnd", item.bypassDnd)
                     put("alertLeadsCsv", item.alertLeadsCsv ?: JSONObject.NULL)
                     put("isStarred", item.isStarred)
                     put("isCompleted", item.isCompleted)

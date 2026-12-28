@@ -103,7 +103,7 @@ class WatchAlertService : Service() {
                     AlarmScheduler.stopAllWatchPulses(ctx, "the reminder was completed or deleted")
                     break
                 }
-                AlarmScheduler.triggerWatchPulseVibration(ctx)
+                AlarmScheduler.triggerWatchPulseVibration(ctx, reminder.bypassDnd)
                 AlarmScheduler.postReminderNotification(ctx, reminder, isPulseRepost = true)
             } catch (_: Exception) {
                 // Keep trying on the next cycle.

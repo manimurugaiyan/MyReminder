@@ -83,7 +83,7 @@ interface ReminderDao {
 
 @Database(
     entities = [ReminderEntity::class, CategoryEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -127,6 +127,15 @@ abstract class ReminderDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds the per-reminder "ring during Do Not Disturb" flag, keeping existing reminders. */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "reminders", "bypassDnd")) {
+                    db.execSQL("ALTER TABLE reminders ADD COLUMN bypassDnd INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
         fun getInstance(context: Context): ReminderDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -134,7 +143,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                     ReminderDatabase::class.java,
                     "my_reminder_db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration()
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {

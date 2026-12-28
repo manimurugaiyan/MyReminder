@@ -179,6 +179,7 @@ private fun configKey(r: ReminderEntity): String =
         r.placeName ?: "",
         r.categoryId.toString(),
         r.alertStrength,
+        r.bypassDnd.toString(),
         r.checklistJson
     ).joinToString("|")
 
@@ -389,6 +390,7 @@ fun MyReminderRoot(
     var draftImageUri by remember { mutableStateOf<String?>(null) }
     var draftCategoryId by remember { mutableStateOf(1L) }
     var draftAlertStrength by remember { mutableStateOf(AlertPreferences.getDefaultAlertStrength(context)) }
+    var draftBypassDnd by remember { mutableStateOf(false) }
     var draftLeads by remember { mutableStateOf<List<Int>?>(null) }
     var draftIsStarred by remember { mutableStateOf(false) }
 
@@ -1045,6 +1047,7 @@ fun MyReminderRoot(
                                 placeName = if (obj.isNull("placeName")) null else obj.optString("placeName"),
                                 categoryId = obj.optLong("categoryId", 1L),
                                 alertStrength = obj.optString("alertStrength", AlertPreferences.getDefaultAlertStrength(context).name),
+                                bypassDnd = obj.optBoolean("bypassDnd", false),
                                 alertLeadsCsv = when {
                                     obj.has("alertLeadsCsv") && !obj.isNull("alertLeadsCsv") -> obj.optString("alertLeadsCsv")
                                     obj.has("alertLeadMinutes") && !obj.isNull("alertLeadMinutes") ->
@@ -1161,6 +1164,7 @@ fun MyReminderRoot(
         draftImageUri = imageUri
         draftCategoryId = catId
         draftAlertStrength = AlertPreferences.getDefaultAlertStrength(context)
+        draftBypassDnd = false
         draftLeads = null
         draftIsStarred = false
         currentScreen = AppScreen.EDIT
@@ -1177,6 +1181,7 @@ fun MyReminderRoot(
         draftImageUri = reminder.imageUri
         draftCategoryId = reminder.categoryId
         draftAlertStrength = alertStrengthFromString(reminder.alertStrength)
+        draftBypassDnd = reminder.bypassDnd
         draftLeads = LeadTime.parse(reminder.alertLeadsCsv)
         draftIsStarred = reminder.isStarred
         currentScreen = AppScreen.EDIT
@@ -1444,6 +1449,8 @@ fun MyReminderRoot(
                 onCategorySelect = { draftCategoryId = it },
                 alertStrength = draftAlertStrength,
                 onAlertStrengthChange = { draftAlertStrength = it },
+                bypassDnd = draftBypassDnd,
+                onBypassDndChange = { draftBypassDnd = it },
                 alertLeads = draftLeads,
                 defaultLeads = AlertPreferences.getDefaultLeads(context),
                 onAlertLeadsChange = { draftLeads = it },
@@ -1478,6 +1485,7 @@ fun MyReminderRoot(
                             imageUri = draftImageUri,
                             categoryId = draftCategoryId,
                             alertStrength = draftAlertStrength.name,
+                            bypassDnd = draftBypassDnd,
                             isStarred = draftIsStarred,
                             isCompleted = existing?.isCompleted ?: false,
                             completedAtMillis = existing?.completedAtMillis,
