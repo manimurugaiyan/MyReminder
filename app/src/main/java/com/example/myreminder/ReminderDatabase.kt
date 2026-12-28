@@ -11,6 +11,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.Update
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,7 +83,7 @@ interface ReminderDao {
 
 @Database(
     entities = [ReminderEntity::class, CategoryEntity::class],
-    version = 6,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -94,7 +95,7 @@ abstract class ReminderDatabase : RoomDatabase() {
         private var INSTANCE: ReminderDatabase? = null
 
         /** Several heads-up alerts per reminder. Keeps any single heads-up already saved. */
-        private val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE reminders ADD COLUMN alertLeadsCsv TEXT")
                 db.execSQL("UPDATE reminders SET alertLeadsCsv = CAST(alertLeadMinutes AS TEXT) WHERE alertLeadMinutes IS NOT NULL")
@@ -102,16 +103,9 @@ abstract class ReminderDatabase : RoomDatabase() {
         }
 
         /** Adds the per-reminder heads-up time without touching any existing reminders. */
-        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE reminders ADD COLUMN alertLeadMinutes INTEGER")
-            }
-        }
-
-        
-        val MIGRATION_5_6 = object : Migration(5, 6) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE reminders ADD COLUMN bypassDnd INTEGER NOT NULL DEFAULT 0")
             }
         }
 
@@ -123,7 +117,6 @@ abstract class ReminderDatabase : RoomDatabase() {
                     "my_reminder_db"
                 )
                     .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
-                    .addMigrations(MIGRATION_5_6)
                     .fallbackToDestructiveMigration()
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
