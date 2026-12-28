@@ -257,6 +257,7 @@ data class ReminderEntity(
     val placeName: String? = null,
     val categoryId: Long = 1L,
     val alertStrength: String = AlertStrength.MEDIUM.name,
+    val bypassDnd: Boolean = false,
     val repeatRuleJson: String = "",
     val checklistJson: String = "",
     val imageUri: String? = null,
