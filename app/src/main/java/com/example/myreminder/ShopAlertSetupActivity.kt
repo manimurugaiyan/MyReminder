@@ -74,6 +74,7 @@ private fun Setup(onClose: () -> Unit) {
 }
 
 /** The on/off row on the Settings & sound screen. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShopAlertSettingCard() {
     val context = LocalContext.current
@@ -87,8 +88,11 @@ fun ShopAlertSettingCard() {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+    var gap by remember { mutableStateOf(ShoppingGeo.gapHours(context)) }
+    var limit by remember { mutableStateOf(ShoppingGeo.maxShops(context)) }
     Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+      Column(Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Shop nearby alerts")
                 Text("Uses your location to alert you near a listed shop", style = MaterialTheme.typography.bodySmall)
@@ -99,5 +103,20 @@ fun ShopAlertSettingCard() {
                 if (wanted) context.startActivity(Intent(context, ShopAlertSetupActivity::class.java))
             })
         }
+        if (on) {
+            Text("Time between alerts for the same shop", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(1, 3, 8, 24).forEach { h ->
+                    FilterChip(gap == h, { gap = h; ShoppingGeo.setGapHours(context, h) }, label = { Text("$h h") })
+                }
+            }
+            Text("Most shops to look up (recently edited first)", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(3, 5, 8, 10).forEach { n ->
+                    FilterChip(limit == n, { limit = n; ShoppingGeo.setMaxShops(context, n) }, label = { Text("$n") })
+                }
+            }
+        }
+      }
     }
 }

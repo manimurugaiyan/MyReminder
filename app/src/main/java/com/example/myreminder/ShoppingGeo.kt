@@ -40,6 +40,16 @@ object ShoppingGeo {
         syncInBackground(c)
     }
 
+    fun gapHours(c: Context) = prefs(c).getInt("gap_hours", 3)
+    fun setGapHours(c: Context, hours: Int) = prefs(c).edit().putInt("gap_hours", hours).apply()
+
+    fun maxShops(c: Context) = prefs(c).getInt("max_shops", 5)
+
+    fun setMaxShops(c: Context, count: Int) {
+        prefs(c).edit().putInt("max_shops", count).remove("signature").apply()
+        syncInBackground(c)
+    }
+
     fun hasPermission(c: Context): Boolean {
         fun ok(p: String) = ContextCompat.checkSelfPermission(c, p) == PackageManager.PERMISSION_GRANTED
         return ok(Manifest.permission.ACCESS_FINE_LOCATION) &&
@@ -76,8 +86,10 @@ object ShoppingGeo {
                 }
                 if (!hasPermission(c)) return@withContext "Location is not set to Allow all the time."
                 val client = LocationServices.getGeofencingClient(c)
-                val shops = openLists(c).map { it.title }
-                    .filter { shopKey(it).isNotEmpty() && shopKey(it) !in listOf("amazon", "online") }.distinct().take(10)
+                val all = openLists(c).sortedByDescending { it.lastModifiedMillis }.map { it.title }
+                    .filter { shopKey(it).isNotEmpty() && shopKey(it) !in listOf("amazon", "online") }
+                    .distinctBy { shopKey(it) }
+                val shops = all.take(maxShops(c))
                 if (shops.isEmpty()) {
                     Tasks.await(client.removeGeofences(pending(c)), 5, TimeUnit.SECONDS)
                     prefs(c).edit().remove("signature").apply()
@@ -89,7 +101,7 @@ object ShoppingGeo {
                 ) ?: return@withContext "Current location is not available."
 
                 // Skip the map lookup when nothing relevant has changed.
-                val signature = shops.map { shopKey(it) }.sorted().joinToString()
+                val signature = "40km:" + shops.map { shopKey(it) }.sorted().joinToString()
                 val p = prefs(c)
                 val moved = FloatArray(1)
                 Location.distanceBetween(here.latitude, here.longitude,
@@ -118,7 +130,9 @@ object ShoppingGeo {
                 Tasks.await(client.addGeofences(request, pending(c)), 5, TimeUnit.SECONDS)
                 p.edit().putString("signature", signature).putFloat("lat", here.latitude.toFloat())
                     .putFloat("lon", here.longitude.toFloat()).putLong("time", System.currentTimeMillis()).apply()
-                "Branches watched within 15 km. " + counts.joinToString(", ")
+                val skipped = all.drop(shops.size)
+                "Branches watched within 25 miles. " + counts.joinToString(", ") +
+                    if (skipped.isEmpty()) "" else ". Over the shop limit: " + skipped.joinToString(", ")
             } catch (e: Exception) {
                 "Could not update: ${e.message ?: e.javaClass.simpleName}"
             }
@@ -134,18 +148,18 @@ object ShoppingGeo {
 
     /** One OpenStreetMap query for all shops: (normalised names, position) per branch. */
     private fun lookup(shops: List<String>, here: Location): List<Pair<List<String>, Location>> {
-        val around = "(around:15000,${here.latitude},${here.longitude});"
+        val around = "(around:40234,${here.latitude},${here.longitude});"
         val parts = shops.joinToString("") { shop ->
             val pattern = "^" + shop.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
                 .joinToString(".{0,2}") { if (it.length > 2 && it.endsWith("s", true)) it.dropLast(1) + "'?s" else it }
-            "nwr[\"shop\"][\"name\"~\"$pattern\",i]$around" + "nwr[\"shop\"][\"brand\"~\"$pattern\",i]$around"
+            "(nwr[\"shop\"][\"name\"~\"$pattern\",i]$around" + "nwr[\"shop\"][\"brand\"~\"$pattern\",i]$around);out center 400;"
         }
-        val query = "[out:json][timeout:8];($parts);out center 300;"
+        val query = "[out:json][timeout:20];$parts"
         val conn = URL("https://overpass-api.de/api/interpreter").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 6_000
-            conn.readTimeout = 9_000
+            conn.readTimeout = 22_000
             conn.doOutput = true
             conn.setRequestProperty("User-Agent", "MyReminder-Android/1.0")
             conn.outputStream.use { it.write(("data=" + URLEncoder.encode(query, "UTF-8")).toByteArray()) }
@@ -170,7 +184,7 @@ object ShoppingGeo {
         if (!isEnabled(c)) return
         val list = openLists(c).firstOrNull { shopKey(it.title) == key } ?: return
         val p = prefs(c)
-        if (System.currentTimeMillis() - p.getLong("alert_$key", 0) < 3 * 3_600_000L) return
+        if (System.currentTimeMillis() - p.getLong("alert_$key", 0) < gapHours(c) * 3_600_000L) return
         val manager = c.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Shop nearby", NotificationManager.IMPORTANCE_HIGH)
