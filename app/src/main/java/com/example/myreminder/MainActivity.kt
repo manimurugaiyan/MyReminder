@@ -247,6 +247,12 @@ class MainActivity : ComponentActivity() {
     private var widgetActionState by mutableStateOf<String?>(null)
     private var widgetReminderIdState by mutableStateOf<Long?>(null)
 
+    // Refresh shop-nearby circles after lists were edited, ticked or recycled.
+    override fun onStop() {
+        super.onStop()
+        ShoppingGeo.syncInBackground(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -1878,6 +1884,8 @@ fun MyReminderRoot(
                             onOpen = { settingsPage = it }
                         )
                     }
+
+                    if (settingsPage == null) item { ShopAlertSettingCard() }
 
                     if (settingsPage == HOME_PAGE_TITLE) item {
                         DefaultCategoryPicker(categories, defaultCategoryId) { id ->

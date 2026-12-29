@@ -522,6 +522,13 @@ fun HomeScreen(
                                 containerColor = CardWhite
                             ) {
                                 DropdownMenuItem(
+                                    text = { Text("Shop nearby alerts") },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        menuContext.startActivity(android.content.Intent(menuContext, ShopAlertSetupActivity::class.java))
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Settings & sound") },
                                     leadingIcon = {
                                         Icon(Icons.Outlined.Settings, contentDescription = null, tint = AccentBlue)

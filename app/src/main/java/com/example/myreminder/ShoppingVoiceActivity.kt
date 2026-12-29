@@ -103,6 +103,7 @@ private fun ShoppingVoice(typed: String?, fresh: Boolean, onDone: () -> Unit) {
             }
             ReminderWidgetProvider.notifyAllWidgets(context)
             toast("Saved to ${cmd.shop}")
+            ShoppingGeo.syncInBackground(context)
             onDone()
         }
     }
