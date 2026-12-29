@@ -4,5 +4,7 @@
     android:targetCellWidth="1"
     android:targetCellHeight="1"
     android:updatePeriodMillis="0"
+    android:previewImage="@drawable/ic_widget_shopping"
+    android:previewLayout="@layout/widget_shopping"
     android:initialLayout="@layout/widget_shopping"
     android:widgetCategory="home_screen" />
