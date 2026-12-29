@@ -100,6 +100,14 @@ class ReminderWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_voice_btn, voicePending)
 
+            // Cart mic: shopping voice popup, without opening the app
+            val shopIntent = Intent(context, ShoppingVoiceActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            views.setOnClickPendingIntent(
+                R.id.widget_shopping_btn,
+                PendingIntent.getActivity(context, 1010, shopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            )
+
             // (+) icon: open the app directly to Quick Add
             val quickAddIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

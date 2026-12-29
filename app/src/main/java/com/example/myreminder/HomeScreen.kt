@@ -756,41 +756,56 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(onClick = {
+                            IconButton(modifier = Modifier.weight(1f), onClick = {
                                 onExpandToFullEditor(quickText, true, false, false, null, quickCategoryId)
                                 quickText = ""
                             }) {
                                 Icon(Icons.Outlined.CheckCircle, contentDescription = "Checklist", tint = TextSecondary)
                             }
-                            IconButton(onClick = {
+                            IconButton(modifier = Modifier.weight(1f), onClick = {
                                 onExpandToFullEditor(quickText, false, true, false, null, quickCategoryId)
                                 quickText = ""
                             }) {
                                 Icon(Icons.Outlined.CalendarToday, contentDescription = "Time", tint = TextSecondary)
                             }
-                            IconButton(onClick = {
+                            IconButton(modifier = Modifier.weight(1f), onClick = {
                                 onExpandToFullEditor(quickText, false, false, true, null, quickCategoryId)
                                 quickText = ""
                             }) {
                                 Icon(Icons.Outlined.LocationOn, contentDescription = "Place", tint = TextSecondary)
                             }
-                            IconButton(onClick = {
+                            IconButton(modifier = Modifier.weight(1f), onClick = {
                                 imagePicker.launch("image/*")
                             }) {
                                 Icon(Icons.Outlined.PhotoCamera, contentDescription = "Image", tint = TextSecondary)
                             }
-                            IconButton(onClick = { showCategorySheet = true }) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = { showCategorySheet = true }) {
                                 Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Category", tint = TextSecondary)
                             }
-                            IconButton(onClick = { showQuickHeadsUpDialog = true }) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = { showQuickHeadsUpDialog = true }) {
                                 Icon(
                                     imageVector = Icons.Default.Notifications,
                                     contentDescription = "Heads-up alert",
                                     tint = if (quickHeadsUpLeads != null) AccentBlue else TextSecondary
                                 )
                             }
-                            IconButton(onClick = onVoiceInputClick) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = onVoiceInputClick) {
                                 Icon(Icons.Outlined.Mic, contentDescription = "Voice reminder", tint = AccentBlue)
+                            }
+                            val shopContext = androidx.compose.ui.platform.LocalContext.current
+                            IconButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    shopContext.startActivity(
+                                        android.content.Intent(shopContext, ShoppingVoiceActivity::class.java)
+                                    )
+                                }
+                            ) {
+                                Icon(
+                                    androidx.compose.ui.res.painterResource(R.drawable.ic_cart_mic),
+                                    contentDescription = "Shopping voice",
+                                    tint = AccentBlue
+                                )
                             }
                         }
                         if (showQuickHeadsUpDialog) {
