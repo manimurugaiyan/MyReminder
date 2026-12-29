@@ -27,6 +27,9 @@
         </intent>
     </queries>
 
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -147,6 +150,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/shopping_widget_info" />
+        </receiver>
+
+        <activity
+            android:name=".ShopAlertSetupActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver android:name=".ShoppingGeofenceReceiver" android:exported="false" />
+        <receiver android:name=".ShoppingBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
         </receiver>
     </application>
 
