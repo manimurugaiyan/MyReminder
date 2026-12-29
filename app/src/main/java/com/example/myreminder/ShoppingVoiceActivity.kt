@@ -82,58 +82,33 @@ private fun ShoppingVoice(typed: String?, fresh: Boolean, onDone: () -> Unit) {
     LaunchedEffect(Unit) { if (typed != null) understand(typed) }
     if (listening) SilentListening(onText = { listening = false; understand(it) }, onCancel = onDone)
 
-    suspend fun persist(reminder: ReminderEntity) {
-        withContext(Dispatchers.IO) { dao.updateReminder(reminder.copy(lastModifiedMillis = System.currentTimeMillis())) }
-        ReminderWidgetProvider.notifyAllWidgets(context)
-    }
-
-    suspend fun recycle(list: ReminderEntity) {
-        val items = list.getChecklistItems().map { it.copy(isChecked = true) }
-        persist(list.copy(
-            checklistJson = converters.checklistToJson(items),
-            isDeleted = true,
-            deletedAtMillis = System.currentTimeMillis()
-        ))
-        AlarmScheduler.cancelReminder(context, list.id)
-        toast("${list.title} moved to Recycle")
-    }
-
+    // Adds to the shop's reminder, or creates it. A bought item said again is unticked.
     fun apply(cmd: ShopCommand) {
         scope.launch {
             val list = currentLists().firstOrNull { shopKey(it.title) == shopKey(cmd.shop) }
             val wanted = cmd.items.map { shopKey(it) }.toSet()
             val old = list?.getChecklistItems().orEmpty()
-            val matched = old.count { shopKey(it.text) in wanted }
-            when {
-                cmd.action == ShopAction.ADD -> {
-                    // Re-adding a bought item unticks it instead of duplicating it.
-                    val kept = old.map { if (shopKey(it.text) in wanted) it.copy(isChecked = false) else it }
-                    val added = cmd.items.distinctBy { shopKey(it) }
-                        .filter { item -> old.none { shopKey(it.text) == shopKey(item) } }
-                        .map { ChecklistItem(text = it) }
-                    val json = converters.checklistToJson(kept + added)
-                    if (list == null) {
-                        dao.insertReminder(ReminderEntity(title = cmd.shop, categoryId = shoppingCategoryId(dao), checklistJson = json))
-                        ReminderWidgetProvider.notifyAllWidgets(context)
-                    } else persist(list.copy(checklistJson = json))
-                    toast("Saved to ${cmd.shop}")
-                }
-                list == null -> toast("No list named ${cmd.shop}")
-                cmd.action == ShopAction.COMPLETE -> recycle(list)
-                matched == 0 -> toast("No matching items in ${list.title}")
-                else -> {
-                    val updated = if (cmd.action == ShopAction.REMOVE) old.filterNot { shopKey(it.text) in wanted }
-                        else old.map { if (shopKey(it.text) in wanted) it.copy(isChecked = true) else it }
-                    persist(list.copy(checklistJson = converters.checklistToJson(updated)))
-                    toast("Updated ${list.title}")
+            val kept = old.map { if (shopKey(it.text) in wanted) it.copy(isChecked = false) else it }
+            val added = cmd.items.distinctBy { shopKey(it) }
+                .filter { item -> old.none { shopKey(it.text) == shopKey(item) } }
+                .map { ChecklistItem(text = it) }
+            // ChecklistItem ids must be unique so each box ticks on its own.
+            val json = converters.checklistToJson(kept + added)
+            withContext(Dispatchers.IO) {
+                if (list == null) {
+                    dao.insertReminder(ReminderEntity(title = cmd.shop, categoryId = shoppingCategoryId(dao), checklistJson = json))
+                } else {
+                    dao.updateReminder(list.copy(checklistJson = json, lastModifiedMillis = System.currentTimeMillis()))
                 }
             }
+            ReminderWidgetProvider.notifyAllWidgets(context)
+            toast("Saved to ${cmd.shop}")
             onDone()
         }
     }
 
     pending?.let { cmd ->
-        ConfirmDialog(cmd, shops, onDone, { understand(it) }) {
+        ConfirmDialog(cmd, shops, onDone) {
             pending = null
             apply(it)
         }
@@ -145,49 +120,32 @@ private fun ConfirmDialog(
     command: ShopCommand,
     shops: List<String>,
     onDismiss: () -> Unit,
-    onReparse: (String) -> Unit,
     onSave: (ShopCommand) -> Unit
 ) {
-    var heard by remember(command) { mutableStateOf(command.heard) }
-    var action by remember(command) { mutableStateOf(command.action) }
     var shop by remember(command) { mutableStateOf(command.shop) }
     var items by remember(command) { mutableStateOf(command.items.joinToString("\n")) }
+    val list = items.split("\n", ",").map { it.trim() }.filter { it.isNotEmpty() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Check before saving") },
+        title = { Text("Add items") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (command.heard.isNotBlank()) {
-                    OutlinedTextField(heard, { heard = it }, label = { Text("You said") })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (command.usedAi) "Read by AI" else "Read offline", style = MaterialTheme.typography.labelSmall)
-                        TextButton(onClick = { onReparse(heard) }) { Text("Re-read my edit") }
-                    }
-                }
-                ShopAction.values().toList().chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        pair.forEach { a -> FilterChip(action == a, { action = a }, label = { Text(a.label) }) }
-                    }
-                }
+                Text("“${command.heard}”" + if (command.usedAi) "" else " (read offline)",
+                    style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(shop, { shop = it }, label = { Text("Shop") }, singleLine = true)
                 shops.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         pair.forEach { s -> SuggestionChip({ shop = s }, label = { Text(s) }) }
                     }
                 }
-                if (action != ShopAction.COMPLETE) {
-                    OutlinedTextField(items, { items = it }, label = { Text("Items (one per line)") }, minLines = 3)
-                }
+                OutlinedTextField(items, { items = it }, label = { Text("New items (one per line)") }, minLines = 3)
             }
         },
         confirmButton = {
             TextButton(
-                enabled = shop.isNotBlank(),
-                onClick = {
-                    val list = items.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-                    onSave(command.copy(action = action, shop = shop.trim(), items = list))
-                }
+                enabled = shop.isNotBlank() && list.isNotEmpty(),
+                onClick = { onSave(command.copy(shop = shop.trim(), items = list)) }
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
