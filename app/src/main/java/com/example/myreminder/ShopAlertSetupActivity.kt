@@ -89,7 +89,7 @@ fun ShopAlertSettingCard() {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     var gap by remember { mutableStateOf(ShoppingGeo.gapHours(context)) }
-    var limit by remember { mutableStateOf(ShoppingGeo.maxShops(context)) }
+    var limit by remember { mutableStateOf(ShoppingGeo.maxBranches(context)) }
     Card(Modifier.fillMaxWidth()) {
       Column(Modifier.padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -110,10 +110,10 @@ fun ShopAlertSettingCard() {
                     FilterChip(gap == h, { gap = h; ShoppingGeo.setGapHours(context, h) }, label = { Text("$h h") })
                 }
             }
-            Text("Most shops to look up (recently edited first)", style = MaterialTheme.typography.bodySmall)
+            Text("Closest branches to watch per shop", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(3, 5, 8, 10).forEach { n ->
-                    FilterChip(limit == n, { limit = n; ShoppingGeo.setMaxShops(context, n) }, label = { Text("$n") })
+                listOf(3, 5, 10, 15).forEach { n ->
+                    FilterChip(limit == n, { limit = n; ShoppingGeo.setMaxBranches(context, n) }, label = { Text("$n") })
                 }
             }
         }

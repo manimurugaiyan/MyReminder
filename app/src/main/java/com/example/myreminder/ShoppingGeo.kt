@@ -43,10 +43,10 @@ object ShoppingGeo {
     fun gapHours(c: Context) = prefs(c).getInt("gap_hours", 3)
     fun setGapHours(c: Context, hours: Int) = prefs(c).edit().putInt("gap_hours", hours).apply()
 
-    fun maxShops(c: Context) = prefs(c).getInt("max_shops", 5)
+    fun maxBranches(c: Context) = prefs(c).getInt("max_branches", 5)
 
-    fun setMaxShops(c: Context, count: Int) {
-        prefs(c).edit().putInt("max_shops", count).remove("signature").apply()
+    fun setMaxBranches(c: Context, count: Int) {
+        prefs(c).edit().putInt("max_branches", count).remove("signature").apply()
         syncInBackground(c)
     }
 
@@ -89,7 +89,7 @@ object ShoppingGeo {
                 val all = openLists(c).sortedByDescending { it.lastModifiedMillis }.map { it.title }
                     .filter { shopKey(it).isNotEmpty() && shopKey(it) !in listOf("amazon", "online") }
                     .distinctBy { shopKey(it) }
-                val shops = all.take(maxShops(c))
+                val shops = all.take(10)
                 if (shops.isEmpty()) {
                     Tasks.await(client.removeGeofences(pending(c)), 5, TimeUnit.SECONDS)
                     prefs(c).edit().remove("signature").apply()
@@ -101,7 +101,7 @@ object ShoppingGeo {
                 ) ?: return@withContext "Current location is not available."
 
                 // Skip the map lookup when nothing relevant has changed.
-                val signature = "40km:" + shops.map { shopKey(it) }.sorted().joinToString()
+                val signature = "40km:${maxBranches(c)}:" + shops.map { shopKey(it) }.sorted().joinToString()
                 val p = prefs(c)
                 val moved = FloatArray(1)
                 Location.distanceBetween(here.latitude, here.longitude,
@@ -111,7 +111,7 @@ object ShoppingGeo {
                 ) return@withContext "Already watching nearby branches."
 
                 val found = lookup(shops, here)
-                val per = minOf(15, 99 / shops.size)
+                val per = minOf(maxBranches(c), 99 / shops.size)
                 val fences = mutableListOf<Geofence>()
                 val counts = shops.map { shop ->
                     val near = found.filter { it.first.any { n -> n.startsWith(shopKey(shop)) } }
