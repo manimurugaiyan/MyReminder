@@ -34,6 +34,15 @@
             android:src="@drawable/ic_widget_mic" />
 
         <ImageView
+            android:id="@+id/widget_shopping_btn"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
+            android:contentDescription="Add shopping item by voice"
+            android:padding="2dp"
+            android:src="@drawable/ic_widget_cart_mic" />
+
+        <ImageView
             android:id="@+id/widget_quick_add_btn"
             android:layout_width="40dp"
             android:layout_height="40dp"
