@@ -77,20 +77,10 @@ private fun ShoppingVoice(typed: String?, fresh: Boolean, onDone: () -> Unit) {
         }
     }
 
-    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (heard.isNullOrBlank()) onDone() else understand(heard)
-    }
+    var listening by remember { mutableStateOf(typed == null && fresh) }
 
-    LaunchedEffect(Unit) {
-        if (typed != null) understand(typed)
-        else if (fresh) {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PROMPT, "e.g. Buy milk from Walmart")
-            runCatching { voice.launch(intent) }.onFailure { toast("Voice input is not available"); onDone() }
-        }
-    }
+    LaunchedEffect(Unit) { if (typed != null) understand(typed) }
+    if (listening) SilentListening(onText = { listening = false; understand(it) }, onCancel = onDone)
 
     suspend fun persist(reminder: ReminderEntity) {
         withContext(Dispatchers.IO) { dao.updateReminder(reminder.copy(lastModifiedMillis = System.currentTimeMillis())) }
