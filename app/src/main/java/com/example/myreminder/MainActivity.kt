@@ -604,6 +604,12 @@ fun MyReminderRoot(
     }
 
     fun saveSpokenReminder(spoken: String) {
+        val shoppingIds = categories.filter { it.name.equals("Shopping", ignoreCase = true) }.map { it.id }
+        val shopNames = activeReminders.filter { it.categoryId in shoppingIds }.map { it.title }
+        if (ShoppingVoiceHelper.looksLikeShopping(spoken, shopNames)) {
+            context.startActivity(Intent(context, ShoppingVoiceActivity::class.java).putExtra(ShoppingVoiceActivity.EXTRA_TEXT, spoken))
+            return
+        }
         val parsed = runCatching { SmartParser.parse(spoken) }.getOrNull()
         val finalTitle = parsed?.title?.trim()?.takeIf { it.isNotEmpty() } ?: spoken
         val finalTrigger = parsed?.triggerMillis
@@ -1192,6 +1198,19 @@ fun MyReminderRoot(
             val now = System.currentTimeMillis()
             val trigger = reminder.triggerTimeMillis
             val rule = converters.jsonToRepeatRule(reminder.repeatRuleJson)
+
+            // A finished shopping list goes straight to the Recycle Bin.
+            val isShopList = reminder.checklistJson.isNotBlank() &&
+                categories.any { it.id == reminder.categoryId && it.name.equals("Shopping", ignoreCase = true) }
+            if (!reminder.isCompleted && isShopList) {
+                withContext(Dispatchers.IO) {
+                    dao.updateReminder(reminder.copy(isDeleted = true, deletedAtMillis = now, lastModifiedMillis = now))
+                }
+                AlarmScheduler.cancelReminder(context, reminder.id)
+                ReminderWidgetProvider.notifyAllWidgets(context)
+                onFinished()
+                return@launch
+            }
 
             if (!reminder.isCompleted && trigger != null && rule.enabled && rule.unit != RepeatUnit.NONE) {
                 val isCounted = rule.durationType == RepeatDurationType.COUNT

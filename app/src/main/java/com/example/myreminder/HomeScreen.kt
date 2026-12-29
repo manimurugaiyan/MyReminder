@@ -522,15 +522,6 @@ fun HomeScreen(
                                 containerColor = CardWhite
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Shopping lists") },
-                                    onClick = {
-                                        showOptionsMenu = false
-                                        menuContext.startActivity(
-                                            android.content.Intent(menuContext, ShoppingActivity::class.java)
-                                        )
-                                    }
-                                )
-                                DropdownMenuItem(
                                     text = { Text("Settings & sound") },
                                     leadingIcon = {
                                         Icon(Icons.Outlined.Settings, contentDescription = null, tint = AccentBlue)
@@ -1539,15 +1530,7 @@ fun ReminderCard(
 
                 if (checklist.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    checklist.take(3).forEach { item ->
-                        Text(
-                            text = "${if (item.isChecked) "✓" else "○"} ${item.text}",
-                            fontSize = 14.sp,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    CardChecklist(reminder, checklist)
                 }
 
                 if (reminder.triggerTimeMillis != null) {

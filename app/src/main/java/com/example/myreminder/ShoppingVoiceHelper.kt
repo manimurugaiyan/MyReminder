@@ -24,6 +24,13 @@ private fun titleCase(s: String) = s.trim().split(" ").joinToString(" ") { w -> 
 
 object ShoppingVoiceHelper {
 
+    /** True when speech from the normal reminder mic is really a shopping command. */
+    fun looksLikeShopping(text: String, shops: List<String>): Boolean {
+        val t = text.lowercase()
+        return Regex("\\b(shopping|cart|purchased)\\b|\\bbuy .+ (from|at) (?!\\d)\\p{L}").containsMatchIn(t) ||
+            shops.any { it.isNotBlank() && Regex("\\b(from|at) ${Regex.escape(it.lowercase())}\\b").containsMatchIn(t) }
+    }
+
     /** Uses Gemini when AI is on; otherwise, or on any failure, uses the offline rules. */
     suspend fun parse(context: Context, text: String, lists: List<ReminderEntity>): ShopCommand =
         withContext(Dispatchers.IO) {
