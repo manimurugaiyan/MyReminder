@@ -50,6 +50,24 @@ object ShoppingGeo {
         syncInBackground(c)
     }
 
+    private var placeJob: Job? = null
+
+    /** Gives every shop list with a blank Place its shop name, however it was created. */
+    fun keepPlacesFilled(c: Context) {
+        if (placeJob?.isActive == true) return
+        val dao = ReminderDatabase.getInstance(c.applicationContext).reminderDao()
+        placeJob = scope.launch {
+            dao.getActiveReminders().collect { reminders ->
+                val ids = dao.getAllCategoriesSync()
+                    .filter { it.name.equals("Shopping", ignoreCase = true) }.map { it.id }
+                reminders.filter {
+                    it.categoryId in ids && it.placeName.isNullOrBlank() &&
+                        it.title.isNotBlank() && it.getChecklistItems().isNotEmpty()
+                }.forEach { dao.updateReminder(it.copy(placeName = it.title)) }
+            }
+        }
+    }
+
     fun hasPermission(c: Context): Boolean {
         fun ok(p: String) = ContextCompat.checkSelfPermission(c, p) == PackageManager.PERMISSION_GRANTED
         return ok(Manifest.permission.ACCESS_FINE_LOCATION) &&
@@ -67,6 +85,9 @@ object ShoppingGeo {
         c, 7100, Intent(c, ShoppingGeofenceReceiver::class.java),
         PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
     )
+
+    /** What to search the map for: the Place field, or the title when Place is blank. */
+    private fun searchName(r: ReminderEntity): String = r.placeName?.takeIf { it.isNotBlank() } ?: r.title
 
     suspend fun openLists(c: Context): List<ReminderEntity> {
         val dao = ReminderDatabase.getInstance(c).reminderDao()
@@ -86,7 +107,7 @@ object ShoppingGeo {
                 }
                 if (!hasPermission(c)) return@withContext "Location is not set to Allow all the time."
                 val client = LocationServices.getGeofencingClient(c)
-                val all = openLists(c).sortedByDescending { it.lastModifiedMillis }.map { it.title }
+                val all = openLists(c).sortedByDescending { it.lastModifiedMillis }.map { searchName(it) }
                     .filter { shopKey(it).isNotEmpty() && shopKey(it) !in listOf("amazon", "online") }
                     .distinctBy { shopKey(it) }
                 val shops = all.take(10)
@@ -101,7 +122,7 @@ object ShoppingGeo {
                 ) ?: return@withContext "Current location is not available."
 
                 // Skip the map lookup when nothing relevant has changed.
-                val signature = "40km:${maxBranches(c)}:" + shops.map { shopKey(it) }.sorted().joinToString()
+                val signature = "v3:${maxBranches(c)}:" + shops.map { shopKey(it) }.sorted().joinToString()
                 val p = prefs(c)
                 val moved = FloatArray(1)
                 Location.distanceBetween(here.latitude, here.longitude,
@@ -115,7 +136,11 @@ object ShoppingGeo {
                 val fences = mutableListOf<Geofence>()
                 val counts = shops.map { shop ->
                     val near = found.filter { it.first.any { n -> n.startsWith(shopKey(shop)) } }
-                        .sortedBy { here.distanceTo(it.second) }.take(per)
+                        .sortedBy { here.distanceTo(it.second) }
+                        .fold(mutableListOf<Pair<List<String>, Location>>()) { kept, hit ->
+                            if (kept.none { it.second.distanceTo(hit.second) < 250f }) kept.add(hit)
+                            kept
+                        }.take(per)
                     near.forEachIndexed { i, hit ->
                         fences.add(fence("${shopKey(shop)}|$i", hit.second, 200f, Geofence.GEOFENCE_TRANSITION_ENTER))
                     }
@@ -152,7 +177,7 @@ object ShoppingGeo {
         val parts = shops.joinToString("") { shop ->
             val pattern = "^" + shop.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
                 .joinToString(".{0,2}") { if (it.length > 2 && it.endsWith("s", true)) it.dropLast(1) + "'?s" else it }
-            "(nwr[\"shop\"][\"name\"~\"$pattern\",i]$around" + "nwr[\"shop\"][\"brand\"~\"$pattern\",i]$around);out center 400;"
+            "(nwr[\"name\"~\"$pattern\",i]$around" + "nwr[\"brand\"~\"$pattern\",i]$around);out center 600;"
         }
         val query = "[out:json][timeout:20];$parts"
         val conn = URL("https://overpass-api.de/api/interpreter").openConnection() as HttpURLConnection
@@ -168,10 +193,16 @@ object ShoppingGeo {
             // A timed-out query still answers 200; keep the old circles in that case.
             check(!json.has("remark")) { "map service was too busy" }
             val elements = json.getJSONArray("elements")
-            return (0 until elements.length()).map { i ->
+            return (0 until elements.length()).mapNotNull { i ->
                 val e = elements.getJSONObject(i)
                 val pos = e.optJSONObject("center") ?: e
                 val tags = e.getJSONObject("tags")
+                // Businesses and services only: no roads, bus stops or parking.
+                val business = listOf("shop", "amenity", "leisure", "office", "healthcare", "craft", "tourism")
+                    .any { tags.has(it) }
+                if (!business || tags.optString("amenity") in
+                    listOf("parking", "parking_entrance", "parking_space", "bus_station")
+                ) return@mapNotNull null
                 listOf(shopKey(tags.optString("name")), shopKey(tags.optString("brand"))) to
                     Location("osm").apply { latitude = pos.getDouble("lat"); longitude = pos.getDouble("lon") }
             }
@@ -182,13 +213,15 @@ object ShoppingGeo {
 
     suspend fun notifyNear(c: Context, key: String) {
         if (!isEnabled(c)) return
-        val list = openLists(c).firstOrNull { shopKey(it.title) == key } ?: return
+        val lists = openLists(c).filter { shopKey(searchName(it)) == key }
+        if (lists.isEmpty()) return
         val p = prefs(c)
         if (System.currentTimeMillis() - p.getLong("alert_$key", 0) < gapHours(c) * 3_600_000L) return
         val manager = c.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Shop nearby", NotificationManager.IMPORTANCE_HIGH)
         )
+        lists.forEach { list ->
         val open = Intent(c, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(ReminderWidgetProvider.EXTRA_WIDGET_ACTION, ReminderWidgetProvider.ACTION_OPEN_DETAIL)
@@ -196,16 +229,18 @@ object ShoppingGeo {
         val text = list.getChecklistItems().filter { !it.isChecked }.joinToString(", ") { it.text }
         val notification = NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_cart_mic)
-            .setContentTitle("You are near ${list.title}")
+            .setContentTitle("You are near ${searchName(list)}" +
+                if (shopKey(list.title) == key) "" else ": ${list.title}")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(PendingIntent.getActivity(
-                c, key.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                c, list.id.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .setAutoCancel(true)
             .build()
         runCatching {
-            manager.notify(key.hashCode(), notification)
+            manager.notify(list.id.hashCode(), notification)
             p.edit().putLong("alert_$key", System.currentTimeMillis()).apply()
+        }
         }
     }
 }

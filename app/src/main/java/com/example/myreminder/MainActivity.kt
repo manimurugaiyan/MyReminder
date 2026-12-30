@@ -255,6 +255,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ShoppingGeo.keepPlacesFilled(this)
 
         handleWidgetIntent(intent)
 

@@ -96,7 +96,7 @@ private fun ShoppingVoice(typed: String?, fresh: Boolean, onDone: () -> Unit) {
             val json = converters.checklistToJson(kept + added)
             withContext(Dispatchers.IO) {
                 if (list == null) {
-                    dao.insertReminder(ReminderEntity(title = cmd.shop, categoryId = shoppingCategoryId(dao), checklistJson = json))
+                    dao.insertReminder(ReminderEntity(title = cmd.shop, categoryId = shoppingCategoryId(dao), checklistJson = json, placeName = cmd.shop))
                 } else {
                     dao.updateReminder(list.copy(checklistJson = json, lastModifiedMillis = System.currentTimeMillis()))
                 }
