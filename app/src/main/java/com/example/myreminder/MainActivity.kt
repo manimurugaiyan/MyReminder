@@ -1588,12 +1588,16 @@ fun MyReminderRoot(
                             val now = System.currentTimeMillis()
                             val updated = reminder.copy(
                                 triggerTimeMillis = newMillis,
+                                isAllDay = false,
                                 isCompleted = false,
                                 completedAtMillis = null,
                                 lastModifiedMillis = now
                             )
                             withContext(Dispatchers.IO) { dao.updateReminder(updated) }
                             AlarmScheduler.scheduleReminder(context, updated)
+                            // A new time replaces any active snooze.
+                            AlarmScheduler.cancelSnoozedNotification(context, updated.id)
+                            context.sendBroadcast(Intent(AlarmScheduler.ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
                             ReminderWidgetProvider.notifyAllWidgets(context)
                             val fmt = SimpleDateFormat("EEE, MMM d, h:mm a", Locale.getDefault())
                             Toast.makeText(context, "Rescheduled to ${fmt.format(Date(newMillis))}", Toast.LENGTH_SHORT).show()

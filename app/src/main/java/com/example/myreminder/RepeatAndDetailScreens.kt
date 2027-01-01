@@ -955,16 +955,38 @@ fun DetailScreen(
                         )
                     }
 
+                    // Latest time set by the quick chips, so fast repeated taps add up
+                    // even before the saved reminder has been reloaded.
+                    var quickTime by remember(reminder.id, reminder.triggerTimeMillis) {
+                        mutableStateOf(reminder.triggerTimeMillis)
+                    }
+                    // Adds to the current due (or snoozed-until) time; overdue reminders count from now.
+                    fun addToReminderTime(deltaMillis: Long) {
+                        val due = quickTime?.let {
+                            if (reminder.isAllDay) AlertPreferences.applyAllDayTime(context, it) else it
+                        }
+                        val base = maxOf(
+                            due ?: 0L,
+                            AlarmScheduler.getSnoozedUntil(context, reminder.id) ?: 0L,
+                            System.currentTimeMillis()
+                        )
+                        val newTime = base + deltaMillis
+                        // Clear now so the next tap does not reuse the old snooze time.
+                        AlarmScheduler.clearSnoozedUntil(context, reminder.id)
+                        quickTime = newTime
+                        onRescheduleMillis(newTime)
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AssistChip(
-                            onClick = { onRescheduleMillis(System.currentTimeMillis() + 15 * 60_000L) },
+                            onClick = { addToReminderTime(15 * 60_000L) },
                             label = { Text("+15 min", fontSize = 13.sp) }
                         )
                         AssistChip(
-                            onClick = { onRescheduleMillis(System.currentTimeMillis() + 3600_000L) },
+                            onClick = { addToReminderTime(3600_000L) },
                             label = { Text("+1 hour", fontSize = 13.sp) }
                         )
                         AssistChip(
