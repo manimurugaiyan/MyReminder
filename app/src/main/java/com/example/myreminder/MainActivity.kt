@@ -1529,6 +1529,10 @@ fun MyReminderRoot(
                             }
                         }
                         val saved = entity.copy(id = savedId)
+                        // A changed time replaces any pending snooze.
+                        if (existing != null && existing.triggerTimeMillis != saved.triggerTimeMillis) {
+                            AlarmScheduler.cancelSnoozedNotification(context, saved.id)
+                        }
                         if (!saved.isCompleted && saved.triggerTimeMillis != null) {
                             AlarmScheduler.scheduleReminder(context, saved)
                         } else {

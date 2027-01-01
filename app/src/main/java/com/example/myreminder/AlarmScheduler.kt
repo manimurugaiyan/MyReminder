@@ -559,6 +559,8 @@ object AlarmScheduler {
     const val ACTION_DISMISS = "com.example.myreminder.ACTION_DISMISS"
     const val ACTION_WATCH_PULSE = "com.example.myreminder.ACTION_WATCH_PULSE"
     const val ACTION_COMPLETE = "com.example.myreminder.ACTION_COMPLETE"
+    /** A snoozed alert ringing again. Kept separate so it never moves the repeat schedule. */
+    const val ACTION_SNOOZE_FIRE = "com.example.myreminder.ACTION_SNOOZE_FIRE"
     const val ACTION_ESCALATE = "com.example.myreminder.ACTION_ESCALATE"
     const val ACTION_HEADS_UP = "com.example.myreminder.ACTION_HEADS_UP"
     const val EXTRA_HEADS_UP_SLOT = "extra_heads_up_slot"
@@ -930,6 +932,8 @@ object AlarmScheduler {
     fun cancelSnoozedNotification(context: Context, reminderId: Long) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(reminderId.toInt() + SNOOZE_STATUS_ID_OFFSET)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarmManager.cancel(buildTriggerPendingIntent(context, reminderId, ACTION_SNOOZE_FIRE))
         clearSnoozedUntil(context, reminderId)
     
 
@@ -940,10 +944,14 @@ object AlarmScheduler {
         val snoozeMinutes = if (minutes > 0) minutes else AlertPreferences.getSnoozeMinutes(context)
         ReminderLog.markResolved(context, reminderId, ReminderLog.SNOOZED)
         stopAlertEffects(context, reminderId)
+        scheduleSnooze(context, reminderId, System.currentTimeMillis() + snoozeMinutes * 60_000L)
+    }
+
+    /** Rings this reminder once more at [triggerAt] without changing its own date or repeat. */
+    fun scheduleSnooze(context: Context, reminderId: Long, triggerAt: Long) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val triggerAt = System.currentTimeMillis() + snoozeMinutes * 60_000L
         setSnoozedUntil(context, reminderId, triggerAt)
-        val pending = buildTriggerPendingIntent(context, reminderId, ACTION_FIRE_REMINDER)
+        val pending = buildTriggerPendingIntent(context, reminderId, ACTION_SNOOZE_FIRE)
         try {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
         } catch (_: Exception) {
@@ -957,13 +965,7 @@ object AlarmScheduler {
     }
 
     fun cancelSnooze(context: Context, reminderId: Long) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pending = buildTriggerPendingIntent(context, reminderId, ACTION_FIRE_REMINDER)
-        try {
-            alarmManager.cancel(pending)
-        } catch (_: Exception) {
-        }
-        clearSnoozedUntil(context, reminderId)
+        // Only the snooze is cancelled; the next repeat stays scheduled.
         cancelSnoozedNotification(context, reminderId)
         stopAlertEffects(context, reminderId)
         ReminderWidgetProvider.notifyAllWidgets(context)
@@ -1812,10 +1814,19 @@ class AlarmReceiver : BroadcastReceiver() {
                 val reminder = dao.getReminderById(reminderId) ?: return@launch
                 if (reminder.isCompleted || reminder.isDeleted) return@launch
 
+                // Whether this is the snooze or the next repeat, no snooze is pending any more.
+                AlarmScheduler.cancelSnoozedNotification(context, reminder.id)
                 AlarmScheduler.postReminderNotification(context, reminder, isPulseRepost = false)
                 ReminderLog.recordTriggered(context, reminder.id, reminder.title)
                 AlarmScheduler.scheduleEscalation(context, reminder.id, 0)
                 AutoBackup.runIfDue(context)
+
+                if (intent.action == AlarmScheduler.ACTION_SNOOZE_FIRE) {
+                    // The repeat was already moved on when the alert first rang.
+                    ReminderWidgetProvider.notifyAllWidgets(context)
+                    context.sendBroadcast(Intent(AlarmScheduler.ACTION_SNOOZE_STATE_CHANGED).setPackage(context.packageName))
+                    return@launch
+                }
 
                 val converters = Converters()
                 val rule = converters.jsonToRepeatRule(reminder.repeatRuleJson)
@@ -1865,6 +1876,10 @@ class BootReceiver : BroadcastReceiver() {
                 val now = System.currentTimeMillis()
                 all.forEach { reminder ->
                     val trig = reminder.triggerTimeMillis ?: return@forEach
+                    val snoozed = AlarmScheduler.getSnoozedUntil(context, reminder.id)
+                    if (snoozed != null && !reminder.isCompleted && !reminder.isDeleted) {
+                        AlarmScheduler.scheduleSnooze(context, reminder.id, snoozed)
+                    }
                     if (!reminder.isCompleted && !reminder.isDeleted && trig > now) {
                         AlarmScheduler.scheduleReminder(context, reminder)
                     }

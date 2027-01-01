@@ -962,6 +962,13 @@ fun DetailScreen(
                     }
                     // Adds to the current due (or snoozed-until) time; overdue reminders count from now.
                     fun addToReminderTime(deltaMillis: Long) {
+                        // A snoozed repeating reminder: extend the snooze, keep the repeat time.
+                        val snoozedUntil = AlarmScheduler.getSnoozedUntil(context, reminder.id)
+                        if (snoozedUntil != null && repeatRule.unit != RepeatUnit.NONE) {
+                            AlarmScheduler.scheduleSnooze(context, reminder.id, snoozedUntil + deltaMillis)
+                            snoozeRefresh++
+                            return
+                        }
                         val due = quickTime?.let {
                             if (reminder.isAllDay) AlertPreferences.applyAllDayTime(context, it) else it
                         }

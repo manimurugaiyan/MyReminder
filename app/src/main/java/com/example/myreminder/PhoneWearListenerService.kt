@@ -38,16 +38,8 @@ class PhoneWearListenerService : WearableListenerService() {
                     val nm = getSystemService(NotificationManager::class.java)
                     nm.cancel(reminderId.toInt())
                     serviceScope.launch {
-                        val db = ReminderDatabase.getInstance(applicationContext)
-                        val existing = db.reminderDao().getReminderById(reminderId)
-                        if (existing != null) {
-                            db.reminderDao().updateReminder(
-                                existing.copy(
-                                    isCompleted = true,
-                                    lastModifiedMillis = System.currentTimeMillis()
-                                )
-                            )
-                        }
+                        // Same rule as the phone button: a repeating reminder keeps repeating.
+                        AlarmScheduler.completeReminderFromAlert(applicationContext, reminderId)
                     }
                 } else {
                     alertId.toIntOrNull()?.let { id ->
