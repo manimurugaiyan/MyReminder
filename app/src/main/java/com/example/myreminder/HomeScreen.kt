@@ -152,8 +152,9 @@ private fun groupReminders(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
+/** The pending snooze time of a reminder, or null. Updates when a snooze starts, ends or is cancelled. */
 @Composable
-fun SnoozedUntilBadge(reminderId: Long, onCancelSnooze: (() -> Unit)? = null) {
+fun rememberSnoozedUntil(reminderId: Long): Long? {
     val context = androidx.compose.ui.platform.LocalContext.current
     var tick by remember(reminderId) { mutableIntStateOf(0) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -193,9 +194,20 @@ fun SnoozedUntilBadge(reminderId: Long, onCancelSnooze: (() -> Unit)? = null) {
     }
     @Suppress("UNUSED_EXPRESSION")
     tick
-    val snoozedUntil = AlarmScheduler.getSnoozedUntil(context, reminderId) ?: return
-    val timeText = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
-        .format(java.util.Date(snoozedUntil))
+    return AlarmScheduler.getSnoozedUntil(context, reminderId)
+}
+
+@Composable
+fun SnoozedUntilBadge(reminderId: Long, onCancelSnooze: (() -> Unit)? = null, repeatAtMillis: Long? = null) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val snoozedUntil = rememberSnoozedUntil(reminderId) ?: return
+    val format = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+    // When the main date already shows the snooze time, say when the next repeat is instead.
+    val badgeText = if (repeatAtMillis != null && repeatAtMillis > snoozedUntil) {
+        "Snoozed \u00b7 next repeat ${format.format(java.util.Date(repeatAtMillis))}"
+    } else {
+        "Snoozed until ${format.format(java.util.Date(snoozedUntil))}"
+    }
     androidx.compose.material3.Surface(
         color = androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
@@ -205,7 +217,7 @@ fun SnoozedUntilBadge(reminderId: Long, onCancelSnooze: (() -> Unit)? = null) {
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             androidx.compose.material3.Text(
-                text = "Snoozed until $timeText",
+                text = badgeText,
                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer
             )
@@ -218,7 +230,6 @@ fun SnoozedUntilBadge(reminderId: Long, onCancelSnooze: (() -> Unit)? = null) {
                         onCancelSnooze()
                     } else {
                         AlarmScheduler.cancelSnooze(context, reminderId)
-                        tick++
                     }
                 }
             ) {
@@ -1562,11 +1573,12 @@ fun ReminderCard(
                     } else {
                         SimpleDateFormat("EEE, MMM d, h:mm a", Locale.getDefault())
                     }
+                    val snoozedAt = rememberSnoozedUntil(reminder.id)
                     Text(
-                        text = fmt.format(Date(reminder.triggerTimeMillis)),
+                        text = fmt.format(Date(snoozedAt ?: reminder.triggerTimeMillis)),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (isPast) PastTimeOrange else AccentBlue
+                        color = if (isPast && snoozedAt == null) PastTimeOrange else AccentBlue
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     val cardCtx = androidx.compose.ui.platform.LocalContext.current
@@ -1574,6 +1586,7 @@ fun ReminderCard(
                     key(cardSnoozeTick) {
                         SnoozedUntilBadge(
                             reminderId = reminder.id,
+                            repeatAtMillis = reminder.triggerTimeMillis,
                             onCancelSnooze = {
                                 AlarmScheduler.cancelSnooze(cardCtx, reminder.id)
                                 cardSnoozeTick++

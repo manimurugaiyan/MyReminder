@@ -862,6 +862,7 @@ fun DetailScreen(
                     key(snoozeRefresh) {
                         SnoozedUntilBadge(
                             reminderId = reminder.id,
+                            repeatAtMillis = reminder.triggerTimeMillis,
                             onCancelSnooze = {
                                 AlarmScheduler.cancelSnooze(detailCtx, reminder.id)
                                 snoozeRefresh++
@@ -930,13 +931,14 @@ fun DetailScreen(
                                 tint = AccentBlue
                             )
                             Spacer(modifier = Modifier.width(14.dp))
+                            val snoozedAt = rememberSnoozedUntil(reminder.id)
                             val timeLabel = if (reminder.triggerTimeMillis != null) {
                                 val fmt = if (reminder.isAllDay) {
                                     SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault())
                                 } else {
                                     SimpleDateFormat("EEE, MMM d, yyyy 'at' h:mm a", Locale.getDefault())
                                 }
-                                fmt.format(Date(reminder.triggerTimeMillis))
+                                fmt.format(Date(snoozedAt ?: reminder.triggerTimeMillis))
                             } else {
                                 "Tap to set date & time"
                             }
